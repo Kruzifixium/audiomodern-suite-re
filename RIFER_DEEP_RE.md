@@ -394,6 +394,29 @@ For every active step bit, `0x8e4ae0` calls `0x8e6250` then `0x8e7290` (`0x8e4e3
 
 Step descriptor written by `0x8e6250`: `+0x00` scale degree, `+0x04` octave, `+0x08` accent flag, `+0x09` tie flag, `+0x0a` second articulation flag (semantic name OPEN; feeds articulation code 1), `+0x0c` repeat count (default 1; 2 or 3 when the cfg `+0x6f`-gated repeat roll succeeds; forced to 1 when cfg `+0x58 == 6`), `+0x10` gate multiplier `(accent ? 1.08 : 1.0) + (tie or flag+0xa ? 0.35 : 0)`. Flags `+0x09/+0x0a` are only rolled when the next active step is adjacent (`step+1 == next`); otherwise they stay 0.
 
+### Descriptor articulation rolls in `0x8e6250` (RUNTIME VERIFIED, 2026-12-03)
+Each roll is `hit = clamp(p, 0, 1) >= u`, with `u` from `generate_canonical<float>` on the generator's MT19937 (float32 arithmetic):
+
+| Field | Rolled when | `p` | Compare site |
+|---|---|---|---|
+| `+0x08` accent | always | `cfg+0x44 × (step % 4 == 0 ? 0.72 : prof+0x04 × 0.32 + 0.18)` | `0x8e6b2f` |
+| `+0x09` tie | next step adjacent | `cfg+0x6e ? (cfg+0x28 + 0.55) × prof+0x10 : 0` | `0x8e6cc8` |
+| `+0x0a` flag A | adjacent and no tie | `prof+0x14 × (cfg+0x48 × 0.5 + 0.5)` | `0x8e6e40` |
+| `+0x0c` repeats | `cfg+0x6f` set and neither tie nor flag A | `(cfg+0x28 × 0.9 + 0.35) × prof+0x18`; on a hit a second `u` gives 3 if `u > 0.78`, else 2 | `0x8e6fd8`, `0x8e710e` |
+
+Then: `cfg+0x58 == 6` forces repeats to 1, and `+0x10 = (accent ? 1.08 : 1.0) + (tie or flag A ? 0.35 : 0)`.
+
+Default live state: `cfg+0x6e = 1`, `cfg+0x6f = 0` (repeats off), `prof+0x04 = 0.46`, `prof+0x10 = 0.0` (ties never fire), `prof+0x14 = 0.02`, `prof+0x18 = 0.08`. With `cfg+0x44 = 0.72`, accent probability is 0.518 on quarter-note steps and 0.236 elsewhere.
+
+Evidence: `probe_step_descriptor.gdb.py` captures `p` and `u` at every compare site plus the finished descriptor. `riffer_step_descriptor_model.py` checks that each captured `p` equals the model's float32 `p` bit-exactly, and that every descriptor field follows from the captured `u` values.
+
+| Capture | Calls | Mismatches | Outcomes seen |
+|---|---:|---:|---|
+| `evidence/step_descriptor_matrix.jsonl` (12 rows, `.rows`) | 214 | 0 | accent 59, tie 3, flag A 5, repeats 2×16 / 3×10, `+0x58 = 6` forced to 1 in 18 of 18 |
+| `evidence/step_descriptor_tie.jsonl` (unsaturated tie rows) | 154 | 0 | tie 6 |
+
+A mutation test confirms that changing any of the ten roll constants breaks conformance on these captures.
+
 ### Behavioural model (RUNTIME VERIFIED)
 Float32 operations are single-precision as in the binary.
 
@@ -450,7 +473,7 @@ Default live state observed: `cfg+0x20 = 0.25`, `+0x44 = +0x48 = 0.72`, `+0x5c =
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
-3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. Remaining sub-items: the probability formulas that set step-descriptor flags in `0x8e6250` (accent/tie/byte `+0xa`/repeats) are only statically characterized, and the UI names of config `+0x28/+0x44/+0x48/+0x5c/+0x60/+0x64/+0x68` are not yet tied to visible controls.
+3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. Remaining sub-item: the UI names of config `+0x28/+0x44/+0x48/+0x5c/+0x60/+0x64/+0x68` are not yet tied to visible controls.
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
@@ -479,7 +502,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **49/49** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **59/59** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
