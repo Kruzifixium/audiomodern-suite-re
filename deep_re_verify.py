@@ -669,5 +669,88 @@ class EventShaperTests(unittest.TestCase):
             self.assertTrue(broken, f"{name} not discriminated by captures")
 
 
+class StepDescriptorTests(unittest.TestCase):
+    """Articulation rolls in 0x8e6250 that build the descriptor read by 0x8e7290."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def test_roll_constants(self) -> None:
+        f32s = {0xA2CE5C: 0.72, 0xA2CF20: 0.32, 0xA2CF0C: 0.18, 0x9EA0AC: 0.55,
+                0x9EA024: 0.5, 0x9EA154: 0.9, 0xA2B0B4: 0.35, 0xA5E660: 0.78,
+                0xA5D3D0: 1.0, 0xA5D3D4: 1.08}
+        for address, value in f32s.items():
+            self.assertAlmostEqual(f32_at(self.raw, address), value, places=6, msg=hex(address))
+
+    def test_roll_sites_and_field_writes(self) -> None:
+        asm = disasm(0x8E6989, 0x8E7157).lower()
+        for token in ("[r14 + 0x44]", "[rbp + 0x4]", "0xa2cf20", "0xa2cf0c", "0xa2ce5c",
+                      "setae\tbyte ptr [rbx + 0x8]",
+                      "byte ptr [r14 + 0x6e]", "[r14 + 0x28]", "0x9ea0ac", "[rax + 0x10]",
+                      "setae\tbyte ptr [rbx + 0x9]", "[rax + 0x14]", "[r14 + 0x48]",
+                      "mov\tbyte ptr [rbx + 0xa], al",
+                      "cmp\tbyte ptr [r14 + 0x6f], 0x0", "0x9ea154", "0xa2b0b4", "[rax + 0x18]",
+                      "0xa5e660", "adc\teax, 0x2", "cmp\tdword ptr [r14 + 0x58], 0x6",
+                      "mov\tdword ptr [rbx + 0xc], 0x1", "0xa5d3d0",
+                      "movss\tdword ptr [rbx + 0x10], xmm0"):
+            self.assertIn(token, asm)
+        # tie / flag rolls only when the next active step is adjacent
+        self.assertIn("cmp\teax, ebp", disasm(0x8E6B36, 0x8E6B43).lower())
+
+    def test_model_probability_cases(self) -> None:
+        import riffer_step_descriptor_model as m
+        cfg = bytearray(0x78)
+        prof = bytearray(0x20)
+        struct.pack_into("<f", cfg, 0x44, 0.72)
+        struct.pack_into("<f", cfg, 0x28, 0.6)
+        struct.pack_into("<f", cfg, 0x48, 0.72)
+        struct.pack_into("<f", prof, 0x04, 0.46)
+        struct.pack_into("<f", prof, 0x10, 0.3)
+        struct.pack_into("<f", prof, 0x14, 0.02)
+        struct.pack_into("<f", prof, 0x18, 0.08)
+        cfg, prof_b = bytes(cfg), bytes(prof)
+        self.assertAlmostEqual(float(m.p_accent(cfg, prof_b, 4)), 0.72 * 0.72, places=6)
+        self.assertAlmostEqual(float(m.p_accent(cfg, prof_b, 5)), 0.72 * (0.46 * 0.32 + 0.18), places=6)
+        self.assertEqual(float(m.p_tie(cfg, prof_b)), 0.0)  # cfg +0x6e gate closed
+        cfg_t = bytearray(cfg)
+        cfg_t[0x6E] = 1
+        self.assertAlmostEqual(float(m.p_tie(bytes(cfg_t), prof_b)), (0.6 + 0.55) * 0.3, places=6)
+        self.assertAlmostEqual(float(m.p_flag_a(cfg, prof_b)), 0.02 * (0.72 * 0.5 + 0.5), places=6)
+        self.assertAlmostEqual(float(m.p_repeat(cfg, prof_b)), (0.6 * 0.9 + 0.35) * 0.08, places=6)
+
+    def _replay(self, name: str) -> int:
+        import contextlib
+        import io
+        import riffer_step_descriptor_model as m
+        path = EVIDENCE / name
+        if not path.is_file():
+            self.skipTest(f"missing capture {path}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(path))
+
+    def test_live_descriptor_captures_match_model(self) -> None:
+        for name in ("step_descriptor_matrix.jsonl", "step_descriptor_tie.jsonl"):
+            self.assertEqual(self._replay(name), 0, name)
+
+    def test_live_descriptor_captures_discriminate_constants(self) -> None:
+        import riffer_step_descriptor_model as m
+        mutations = {"K_ONBEAT_ACCENT": 0.7, "K_ACCENT_SCALE": 0.3, "K_ACCENT_BASE": 0.2,
+                     "K_TIE_BASE": 0.5, "K_HALF": 0.6, "K_REPEAT_SCALE": 0.8,
+                     "K_REPEAT_BASE": 0.3, "K_TRIPLE": 0.7, "K_GATE_ACCENT": 1.1,
+                     "K_GATE_LEGATO": 0.3}
+        for name, value in mutations.items():
+            old = getattr(m, name)
+            setattr(m, name, m.f32(value))
+            try:
+                broken = any(self._replay(f) for f in ("step_descriptor_matrix.jsonl",
+                                                       "step_descriptor_tie.jsonl"))
+            finally:
+                setattr(m, name, old)
+            self.assertTrue(broken, f"{name} not discriminated by captures")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
