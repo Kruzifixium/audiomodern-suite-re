@@ -285,8 +285,53 @@ The style configuration stage therefore has a verified structure:
 `visible label/input → mapper ID → dispatch handler → parameter field writes`
 while the semantic names of every written field remain open.
 
-## Known open RE blocks
+## Native MIDI output boundary — 2026-12-03
 
+The generated/event path has now been traced through the native standalone MIDI output boundary at static level.
+
+### Raw-MIDI record adapter
+Function 0x7f7820 is a small record constructor used by the output path. It stores:
+- +0x08 — a double timestamp/order value supplied by the caller
+- +0x10 — raw MIDI byte-stream length
+- +0x00 — pointer to the raw MIDI byte buffer when length >= 9
+
+For short messages (<9 bytes) the message is kept inline at +0x00; for longer messages the function allocates and copies the byte stream.
+
+### ALSA encoder/output boundary
+Function 0x56d0c0 is a verified ALSA MIDI emitter:
+1. it maintains an snd_midi_event encoder handle at the containing object's +0x18, sized via snd_midi_event_new;
+2. it passes the raw MIDI byte stream from the 0x7f7820 record to snd_midi_event_encode at 0x56d136;
+3. it then submits the resulting snd_seq_event_t with snd_seq_event_output_direct at 0x56d160;
+4. the encoder state is reset with snd_midi_event_reset_encode when the current byte stream is exhausted.
+
+This is STATIC verified binary evidence that Riffer's standalone output path converts an internal raw-MIDI byte stream into an ALSA sequencer event and sends it directly to the configured MIDI output client.
+
+### Generator-side bridge
+A relevant caller at 0x55cc70 iterates internal records through 0x7f3930. That helper returns:
+- RAX = record + 0x06 (start of raw MIDI bytes)
+- RDX[31:0] = WORD(record + 0x04) (raw MIDI length)
+- RDX[63:32] = DWORD(record + 0x00) (caller-supplied time/order value)
+
+The caller converts the high DWORD to double, constructs the raw-MIDI record through 0x7f7820, then passes that record to 0x56d0c0. Therefore the verified static chain is:
+
+internal MIDI/event record → raw MIDI bytes + timestamp → 0x7f7820 → snd_midi_event_encode → snd_seq_event_output_direct
+
+A second scheduling path around 0x55cd10 applies an additional time transform before constructing the same raw-MIDI record, so this boundary is not limited to one producer.
+
+### Evidence boundary
+What is CLOSED:
+- the native standalone output boundary is identified;
+- raw MIDI bytes are materially present before ALSA encoding;
+- the output is sent through ALSA sequencer, not directly as an abstract game/event object.
+
+What is STILL OPEN:
+- the exact producer-side conversion from generator event record +0x18 / +0x10 into the raw MIDI status/data bytes;
+- which raw MIDI byte is populated from generated velocity versus other note attributes;
+- fixed-seed runtime conformance between generated events and the final ALSA MIDI bytes.
+
+This section intentionally does not claim E2E MIDI parity: the fresh UI/GDB encode probe did not obtain a clean snd_midi_event_encode hit because the reference window was recreated during the probe. The static binary path is nevertheless independently verified.
+
+## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact native MIDI consumer semantics for event-record `+0x18` and the semantic identity of event-record `+0x10`.
 3. Full downstream duration/velocity shaping around `0x8e74xx..`, including the role of profile bytes/flags and helper `0x8e9550`.
