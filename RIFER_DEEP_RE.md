@@ -320,12 +320,31 @@ internal MIDI/event record → raw MIDI bytes + timestamp → 0x7f7820 → snd_m
 
 A second scheduling path around 0x55cd10 applies an additional time transform before constructing the same raw-MIDI record, so this boundary is not limited to one producer.
 
+### Generator event → note/MIDI data bridge
+The previously open velocity linkage is now STATIC verified in the downstream consumer at 0x8a8e43..0x8a8f38:
+
+- event +0x00 is read as the generated pitch/value and passed into the note-record builder 0x89d2c0.
+- event +0x08 and event +0x10 are converted into bounded timing/duration values before note materialization.
+- event +0x18 is read explicitly into EBP at 0x8a8ee5.
+- that value is clamped again to the MIDI-safe range 1..127 at 0x8a8eec..0x8ef2;
+- the clamped value is then passed as EDX to 0x89ed30 at 0x8a8f38;
+- 0x89ed30 writes that byte to the per-step note-data structure at [base + step*4 + 0x13].
+
+This closes the semantic chain:
+
+generator event +0x18 → downstream velocity clamp → note/MIDI data velocity byte
+
+The pitch path is independently visible in the same block: event +0x00 is passed as the pitch/value argument to 0x89d2c0, which stores it in the downstream note record.
+
+The exact final serialization from this per-step note-data structure into the raw MIDI status/data byte stream remains open, but the generator's velocity field is no longer an inference from the event record alone; it has an independently verified consumer-side destination.
+
 ### Evidence boundary
 What is CLOSED:
 - the native standalone output boundary is identified;
 - raw MIDI bytes are materially present before ALSA encoding;
-- the output is sent through ALSA sequencer, not directly as an abstract game/event object.
-
+- the output is sent through ALSA sequencer, not directly as an abstract game/event object;
+- event +0x18 is verified to become the downstream MIDI/note velocity byte after a final 1..127 clamp;
+- event +0x00 is verified to feed the downstream pitch/value path.
 What is STILL OPEN:
 - the exact producer-side conversion from generator event `+0x10` and `+0x18` into the raw MIDI status/data bytes and note-off/timing behavior;
 - which raw MIDI byte is populated from generated velocity versus other note attributes;
