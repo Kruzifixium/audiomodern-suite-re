@@ -246,6 +246,19 @@ and a gate/enable byte at `+0x6d).
 
 The field `+0x44` is now **VERIFIED as the velocity/volume shaping lane input** for the generated event value: the `0x8e78xx` path reads `[r12+0x44]`, incorporates it into the randomized integer value, quantizes to an integer, clamps the result to `1..127`, and the event writer stores that exact integer in `event +0x18`. The remaining lane fields are still deliberately unassigned.
 
+## Generator → factory linkage — 2026-12-03
+
+The generator at `0x8e4ae0` receives a prepared config object through `RDX`.
+Its prologue copies the 16-byte block at `RDX+0x50..0x5f` to `RSP+0xb0..0xbf`.
+Immediately before the profile factory call at `0x8e5220`, the generator loads `ESI` from `RSP+0xb8`.
+Therefore the factory profile input is statically linked to the generator config field at **`+0x58`**.
+
+This explains the earlier runtime capture:
+- generator config `+0x58 = 5`
+- factory `ESI = 5`
+
+That equality is now **STATIC verified for the call linkage and RUNTIME observed for one real generation state**. It does **not** by itself prove that visible style ID 5 is the final factory profile for every style; the missing step remains the style-specific construction of the generator config object.
+
 ## Style-config dispatch — 2026-12-03
 
 The mapper and the style-config jump table can now be connected statically, without guessing from runtime profile numbers.

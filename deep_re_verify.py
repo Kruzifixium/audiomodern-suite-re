@@ -100,6 +100,35 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("[rsp + 0xd0]", asm.lower())
         self.assertIn("0x6c078965", asm.lower())
 
+    def test_factory_profile_input_is_generator_config_offset_58(self) -> None:
+        prologue = disasm(0x8E4AF0, 0x8E4B45)
+        factory_call = disasm(0x8E4BE0, 0x8E4C05)
+        # RDX+0x50..0x5f is copied to RSP+0xb0..0xbf; the factory call
+        # subsequently loads ESI from RSP+0xb8, i.e. original config +0x58.
+        self.assertIn("[rdx + 0x50]", prologue.lower())
+        self.assertIn("[rsp + 0xb0]", prologue.lower())
+        self.assertIn("mov\tesi, dword ptr [rsp + 0xb8]", factory_call.lower())
+
+    def test_style_handler_assignment_signatures(self) -> None:
+        expected = {
+            "pulse": ((0x8A816F, 0x8A81DD), ("0xa5cde0", "0xa5cdf0", "0xa5ce00", "0x6000000000", "0xe")),
+            "hook": ((0x8A81DD, 0x8A8250), ("0xa5cdc0", "0xa5cdd0", "0xa00000060", "0x3f51eb85")),
+            "guitar": ((0x8A809C, 0x8A816F), ("0xa5cdb0", "0xa5cd70", "0xa00000060", "0x3f147ae1")),
+            "lead": ((0x8A811A, 0x8A816F), ("0xa5cda0", "0xa5cd70", "0xa0000005e", "0x3f1eb852")),
+            "bass_hooks": ((0x8A8047, 0x8A809C), ("0xa5cd80", "0xa5cd90", "0xa0000005e", "0x3f47ae14")),
+            "fallback": ((0x8A822F, 0x8A82A6), ("0x60", "0x1000101")),
+        }
+        for _, ((start, stop), tokens) in expected.items():
+            asm = disasm(start, stop).lower()
+            for token in tokens:
+                self.assertIn(token, asm)
+
+    def test_neon_ruby_common_handler_is_id_sensitive(self) -> None:
+        asm = disasm(0x8A800A, 0x8A8030).lower()
+        self.assertIn("0xa5d388", asm)
+        self.assertIn("cmp\tdword ptr [rsp + 0x8], 0x6", asm)
+        self.assertIn("sete\tal", asm)
+
     def test_profile_factory_has_explicit_default_path(self) -> None:
         asm = disasm(0x8E5220, 0x8E5710)
         self.assertIn("cmp\tesi, 0x7", asm.lower())
