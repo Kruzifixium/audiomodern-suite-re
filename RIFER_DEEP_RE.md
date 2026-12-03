@@ -246,6 +246,32 @@ and a gate/enable byte at `+0x6d).
 
 These fields are consumed by separate logarithmic/random shaping passes, but their exact UI semantics (Pitch/Duration/Velocity/Density/Bend) are intentionally not assigned yet.
 
+## Style-config dispatch — 2026-12-03
+
+The mapper and the style-config jump table can now be connected statically, without guessing from runtime profile numbers.
+
+Visible mapper IDs and dispatch targets:
+- `0` — Pulse → `0x8a816f`
+- `1` — Hook Riffs → `0x8a81dd`
+- `2` — Guitar Hybrid → `0x8a809c`
+- `3` — Lead Arps → `0x8a811a`
+- `4` — Bass Hooks → `0x8a8047`
+- `5` — mapper fallback → `0x8a822f`
+- `6` — Neon Drive → `0x8a800a`
+- `7` — Rubycon Loop → `0x8a800a`
+
+The shared `0x8a800a` handler explicitly checks the incoming style ID against `6` and uses that boolean to select one of the first two float constants at `0xa5d388`:
+- ID `7` path → `0.25`
+- ID `6` path → `0.35`
+
+Therefore Neon Drive and Rubycon Loop share a config-generation handler but are **not** identical configurations.
+
+The fallback handler at `0x8a822f` is separately encoded and should not be equated with the visible Hybrid card until the UI-to-mapper input path proves that relationship.
+
+The style configuration stage therefore has a verified structure:
+`visible label/input → mapper ID → dispatch handler → parameter field writes`
+while the semantic names of every written field remain open.
+
 ## Known open RE blocks
 
 1. Exact semantic names and constructor sources for the lane fields `+0x34/+0x38/+0x3c/+0x44/+0x4c`.
@@ -254,12 +280,13 @@ These fields are consumed by separate logarithmic/random shaping passes, but the
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
-7. Exact mapping of the separate visible `Hybrid` content-selection path into the internal engine set.
 
 Closed in this pass:
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.62/0.58/0.52`.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
+- Neon Drive and Rubycon Loop share `0x8a800a` but use an explicit ID split with selector values `0.35` and `0.25` respectively.
+- the visible Hybrid card was captured in the live UI as mapper input `"Hybrid"` and the mapper returned ID `5` in a dedicated GDB finish probe.
 - the event record is fixed-size `0x30) bytes; `+0x1c) is previous pitch, `+0x2c) is event index, and `+0x08) is the ordering/time key.
 
 ## Runtime verification — 2026-12-03
@@ -272,9 +299,11 @@ A live reference-runtime probe under Xvfb/GDB reached the real generator and fac
 
 This is runtime evidence for one real generation state only; it does **not** assign visible-style semantics to factory profile 5.
 
+A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8a7b20` with string input `"Hybrid"`. A GDB finish breakpoint on that exact call observed `EAX=5` on return. Combined with the static mapper branch, this closes the visible Hybrid → mapper ID 5 relationship at **RUNTIME** level.
+
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **22/22** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **30/30** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 

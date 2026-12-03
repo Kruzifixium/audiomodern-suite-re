@@ -146,6 +146,33 @@ class RifferDeepRETests(unittest.TestCase):
             rel = struct.unpack_from("<i", raw, base + i * 4)[0]
             self.assertEqual(base + rel, target)
 
+    def test_visible_style_ids_resolve_to_distinct_config_families(self) -> None:
+        raw = BIN.read_bytes()
+        dispatch_base = 0xA5D48C
+        # Visible mapper ids: Pulse=0, Hook=1, Guitar=2, Lead=3,
+        # Bass=4, fallback/Hybrid=5, Neon=6, Rubycon=7.
+        targets = []
+        for style_id in range(8):
+            rel = struct.unpack_from("<i", raw, dispatch_base + style_id * 4)[0]
+            targets.append(dispatch_base + rel)
+        self.assertEqual(targets[:5],
+                         [0x8A816F, 0x8A81DD, 0x8A809C, 0x8A811A, 0x8A8047])
+        self.assertEqual(targets[5], 0x8A822F)
+        # Neon and Rubycon intentionally share the common handler.
+        self.assertEqual(targets[6], targets[7])
+        self.assertEqual(targets[6], 0x8A800A)
+
+    def test_neon_and_rubycon_common_handler_has_explicit_id_split(self) -> None:
+        asm = disasm(0x8A800A, 0x8A8030).lower()
+        self.assertIn("cmp\tdword ptr [rsp + 0x8], 0x6", asm)
+        self.assertIn("sete\tal", asm)
+        self.assertIn("0xa5d388", asm)
+
+    def test_neon_and_rubycon_parameter_selector_constants(self) -> None:
+        raw = BIN.read_bytes()
+        self.assertAlmostEqual(struct.unpack_from("<f", raw, 0xA5D388)[0], 0.25, places=6)
+        self.assertAlmostEqual(struct.unpack_from("<f", raw, 0xA5D38C)[0], 0.35, places=6)
+
     def test_step_generator_consumes_density_parameter(self) -> None:
         asm = disasm(0x8E57E0, 0x8E5820)
         self.assertIn("[rsi + 0x58]", asm.lower())
