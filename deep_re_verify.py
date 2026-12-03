@@ -342,6 +342,20 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
         self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
 
+    def test_compact_0x18_producer_result_reaches_consumer_vector(self) -> None:
+        producer = disasm(0x8A88D6, 0x8A8AB0).lower()
+        consumer = disasm(0x8A970A, 0x8A9780).lower()
+        # The result helpers build a local result object whose +0x18 field is
+        # copied to the local record-vector pointer before the 0x18-byte
+        # records are consumed. The producer helper has two variant paths.
+        self.assertIn("0x9e1d10", producer)
+        self.assertIn("0x9e4220", producer)
+        self.assertIn("qword ptr [rsp + 0xa8]", producer)
+        self.assertIn("mov	rax, qword ptr [rsp + 0xa8]", producer)
+        self.assertIn("mov	qword ptr [rsp + 0x68], rax", producer)
+        self.assertIn("mov	r12, qword ptr [rsp + 0x68]", consumer)
+        self.assertIn("mov	eax, dword ptr [r12]", consumer)
+
     def test_compact_0x18_consumer_maps_start_duration_and_note_data(self) -> None:
         asm = disasm(0x8A9773, 0x8A9802).lower()
         # This is the verified consumer path for one 0x18-byte record type.
