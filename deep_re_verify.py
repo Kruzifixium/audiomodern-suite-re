@@ -342,6 +342,25 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
         self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
 
+    def test_compact_0x18_consumer_maps_start_duration_and_note_data(self) -> None:
+        asm = disasm(0x8A9773, 0x8A9802).lower()
+        # This is the verified consumer path for one 0x18-byte record type.
+        # +0x00 supplies note start, +0x04 supplies duration before clamping,
+        # +0x0c supplies note-data/velocity-like material, while +0x08 is
+        # range-checked in this path. These labels are path-local because the
+        # 0x18-byte layout is reused by other record producers.
+        for token in (
+            "dword ptr [r12]",
+            "dword ptr [r12 + 0x4]",
+            "dword ptr [r12 + 0x8]",
+            "dword ptr [r12 + 0xc]",
+            "0xc80",
+            "0x147b",
+            "0x89d2c0",
+            "0x89ed30",
+        ):
+            self.assertIn(token, asm)
+
     def test_velocity_lane_plus_44_quantizes_to_event_plus_18(self) -> None:
         velocity = disasm(0x8E7890, 0x8E7937).lower()
         event_write = disasm(0x8E7668, 0x8E76A0).lower()
