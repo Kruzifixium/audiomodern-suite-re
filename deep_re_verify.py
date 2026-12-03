@@ -342,6 +342,29 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
         self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
 
+    def test_raw_midi_scheduler_input_bridge_uses_object_2e0_into_2d0(self) -> None:
+        init = disasm(0x584AF0, 0x584BC2).lower()
+        bridge = disasm(0x585483, 0x58549A).lower()
+        transform = disasm(0x5652F0, 0x5654A9).lower()
+        append = disasm(0x7F3B30, 0x7F3D30).lower()
+        # The host object owns two raw-event containers: +0x2d0 is the
+        # scheduler-side destination, +0x2e0 is the source container. The
+        # bridge transforms source -> destination before 0x55cd10 consumes
+        # the destination. 0x7f3b30 inserts actual MIDI bytes into the raw
+        # container while preserving the record header (tick + byte length).
+        self.assertIn("[r14 + 0x2d0]", init)
+        self.assertIn("[r14 + 0x2e0]", init)
+        self.assertIn("0x5652f0", bridge)
+        self.assertIn("[r14 + 0x2e0]", bridge)
+        self.assertIn("qword ptr [rsp + 0x48]", bridge)
+        self.assertIn("0x7f3930", transform)
+        self.assertIn("0x7f3b30", transform)
+        self.assertIn("[r13 + 0x10]", transform)
+        self.assertIn("0x55cd10", disasm(0x585490, 0x585bc0).lower())
+        self.assertIn("qword ptr [r14]", append)
+        self.assertIn("word ptr [rax + r15 + 0x4]", append)
+        self.assertIn("memcpy", append)
+
     def test_raw_midi_scheduler_queues_and_drains_timestamped_records(self) -> None:
         queue = disasm(0x55CD10, 0x55CE4C).lower()
         drain = disasm(0x55CF00, 0x55D069).lower()

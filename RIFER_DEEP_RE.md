@@ -335,6 +335,10 @@ A second scheduling path around 0x55cd10 applies an additional time transform be
 Function `0x55cd10` is **VERIFIED** as a timestamped raw-event queue builder. It reads an existing iterator/container, obtains raw MIDI bytes and length through `0x7f3930`, computes the event timestamp from the caller-supplied time base, allocates a native `0x20`-byte raw-event record through `0x7f7820`, and inserts that record into a time-ordered linked list rooted at scheduler-object `+0x1d8`. The record's timestamp is read from `+0x08`; its link field is `+0x18`.
 
 The complementary drain path `0x55cf00` is **VERIFIED** to inspect the head at `+0x1d8`, compare its `+0x08` timestamp against the current transport position, remove due records, send them through the output sink at scheduler-object `+0x1a8` and `0x56d0c0`, then release the raw record through `0x7f7cd0`. No direct call from the Riffer generator/compact-event path into `0x55cd10` or `0x55cc70` has been established yet. The remaining producer question is therefore specifically: **which subsystem populates the raw-event iterator consumed by the scheduler?**
+The immediate producer bridge is now **VERIFIED**: the host object initializes separate raw-event containers at `+0x2d0` and `+0x2e0`; `0x5652f0` transforms the existing source container at `+0x2e0` into the scheduler-side container at `+0x2d0`, using the raw-record iterator/append helpers `0x7f3930` and `0x7f3b30`, after which `0x55cd10` consumes `+0x2d0`. The source container itself is the remaining upstream boundary.
+
+Function `0x7f3b30` is also **VERIFIED** as the raw-byte append/insert helper used by this container family: it parses the incoming MIDI status byte, determines message length, grows the backing buffer as required, writes the tick/order DWORD and WORD byte length header, then copies the actual MIDI bytes after the six-byte header. This is a concrete binary boundary where MIDI bytes become materialized in the raw-event container.
+
 
 ### Generator event → note/MIDI data bridge
 The previously open velocity linkage is now STATIC verified in the downstream consumer at 0x8a8e43..0x8a8f38:
