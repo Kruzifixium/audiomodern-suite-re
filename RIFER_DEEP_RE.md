@@ -319,8 +319,8 @@ Function 0x56d0c0 is a verified ALSA MIDI emitter:
 
 This is STATIC verified binary evidence that Riffer's standalone output path converts an internal raw-MIDI byte stream into an ALSA sequencer event and sends it directly to the configured MIDI output client.
 
-### Generator-side bridge
-A relevant caller at 0x55cc70 iterates internal records through 0x7f3930. That helper returns:
+### Direct raw-buffer transport path
+Function `0x55cc70` is a direct raw-buffer transport path. It iterates an existing record container through `0x7f3930`. That helper returns:
 - RAX = record + 0x06 (start of raw MIDI bytes)
 - RDX[31:0] = WORD(record + 0x04) (raw MIDI length)
 - RDX[63:32] = DWORD(record + 0x00) (caller-supplied time/order value)
@@ -330,6 +330,11 @@ The caller converts the high DWORD to double, constructs the raw-MIDI record thr
 internal MIDI/event record → raw MIDI bytes + timestamp → 0x7f7820 → snd_midi_event_encode → snd_seq_event_output_direct
 
 A second scheduling path around 0x55cd10 applies an additional time transform before constructing the same raw-MIDI record, so this boundary is not limited to one producer.
+
+### Timestamped raw-event scheduler
+Function `0x55cd10` is **VERIFIED** as a timestamped raw-event queue builder. It reads an existing iterator/container, obtains raw MIDI bytes and length through `0x7f3930`, computes the event timestamp from the caller-supplied time base, allocates a native `0x20`-byte raw-event record through `0x7f7820`, and inserts that record into a time-ordered linked list rooted at scheduler-object `+0x1d8`. The record's timestamp is read from `+0x08`; its link field is `+0x18`.
+
+The complementary drain path `0x55cf00` is **VERIFIED** to inspect the head at `+0x1d8`, compare its `+0x08` timestamp against the current transport position, remove due records, send them through the output sink at scheduler-object `+0x1a8` and `0x56d0c0`, then release the raw record through `0x7f7cd0`. No direct call from the Riffer generator/compact-event path into `0x55cd10` or `0x55cc70` has been established yet. The remaining producer question is therefore specifically: **which subsystem populates the raw-event iterator consumed by the scheduler?**
 
 ### Generator event → note/MIDI data bridge
 The previously open velocity linkage is now STATIC verified in the downstream consumer at 0x8a8e43..0x8a8f38:
@@ -353,11 +358,13 @@ The exact final serialization from this per-step note-data structure into the ra
 What is CLOSED:
 - the native standalone output boundary is identified;
 - raw MIDI bytes are materially present before ALSA encoding;
+- the timed raw-event scheduler and its ALSA drain are statically verified;
 - the output is sent through ALSA sequencer, not directly as an abstract game/event object;
 - event +0x18 is verified to become the downstream MIDI/note velocity byte after a final 1..127 clamp;
 - event +0x00 is verified to feed the downstream pitch/value path.
 What is STILL OPEN:
 - the exact producer-side conversion from generator event `+0x10` and `+0x18` into the raw MIDI status/data bytes and note-off/timing behavior;
+- the concrete producer of the raw-event iterator consumed by `0x55cd10`;
 - which raw MIDI byte is populated from generated velocity versus other note attributes;
 - fixed-seed runtime conformance between generated events and the final ALSA MIDI bytes.
 

@@ -342,6 +342,32 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
         self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
 
+    def test_raw_midi_scheduler_queues_and_drains_timestamped_records(self) -> None:
+        queue = disasm(0x55CD10, 0x55CE4C).lower()
+        drain = disasm(0x55CF00, 0x55D069).lower()
+        direct = disasm(0x55CC70, 0x55CCF7).lower()
+        # 0x55cd10 creates the native 0x20-byte raw-event wrapper from the
+        # iterator payload, then inserts it into the object-local timestamp-
+        # ordered list headed by +0x1d8. 0x55cf00 removes due head entries
+        # and sends them through the ALSA bridge; 0x55cc70 is the direct raw
+        # buffer transport path.
+        for token in (
+            "0x7f3930",
+            "0x7f7820",
+            "0x1a9f90",
+            "qword ptr [rsp + 0x8]",
+            "qword ptr [rsp + 0x18]",
+            "qword ptr [rax + 0x18]",
+        ):
+            self.assertIn(token, queue)
+        self.assertIn("qword ptr [r14 + 0x1d8]", drain)
+        self.assertIn("qword ptr [r15 + 0x8]", drain)
+        self.assertIn("0x56d0c0", drain)
+        self.assertIn("0x7f7cd0", drain)
+        self.assertIn("0x7f3930", direct)
+        self.assertIn("0x7f7820", direct)
+        self.assertIn("0x56d0c0", direct)
+
     def test_compact_0x18_chain_starts_from_style_profile_builder(self) -> None:
         caller = disasm(0x8A75E7, 0x8A7647).lower()
         profile = disasm(0x8A7DC0, 0x8A7E84).lower()
