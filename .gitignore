@@ -1,0 +1,18 @@
+# Reference/proprietary installers and archives
+Riffer_4.1.0.zip
+inner/Riffer_4.1.0-Linux_Installer/
+inner/Riffer_4.1.0_Linux_Installer/Riffer-4.1.0-Linux-x86_64.run
+extracted/Riffer_4.1.0/Linux/Riffer_4.1.0_Linux_Installer.zip
+
+# Large reverse-engineering project databases
+ghidra/project/Riffer41.rep/
+ghidra-fresh/
+
+# Generated/cache data
+__pycache__/
+*.pyc
+*.log
+
+# Local/runtime artifacts
+runtime-captures/
+tmp/

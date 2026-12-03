@@ -1,0 +1,281 @@
+# Riffer 4.1.0 — Deep Clean-Room RE Baseline
+
+Reference binary:
+- Version: Riffer 4.1.0
+- Linux ELF: `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4`
+- Research copy: `ghidra/Riffer-4.1.0`
+- SHA-256: `56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79`
+- Build ID: `96d35eff65b2a8a0b34260fd54fdcd32a7133caa`
+
+## Verified architecture
+
+### RTTI / interface
+- RTTI string: `N14MidiRiffEngine14IRiffAlgorithmE`
+- RTTI string: `N14MidiRiffEngine22StepSequencerAlgorithmE`
+- Typeinfo relationship: `StepSequencerAlgorithm : IRiffAlgorithm`
+- StepSequencer vtable has 5 relevant slots after RTTI:
+  - `0x8e4aa0` destructor/no-op
+  - `0x8e4ab0` deleting destructor
+  - `0x8e4ac0` returns `StepSequencer`
+  - `0x8e4ad0` returns zero
+  - `0x8e4ae0` generator implementation
+
+### Generator pipeline
+`0x8e4ae0` copies the generation config from the caller object, normalizes it through `0x8e4960`, initializes an MT19937 state, creates a pitch/MIDI candidate vector via `0x8e4f00`, selects an algorithm profile through `0x8e5220`, derives a step-count/subdivision parameter, and calls the major step/pattern helpers `0x8e57e0`, `0x8e6250`, and `0x8e7290`.
+
+### RNG
+`0x8e47a0` is the generator's random-number primitive.
+Evidence:
+- state index at object offset `+0x1380`
+- state length `0x270 = 624`
+- twist recurrence constants and masking match MT19937:
+  - seed initialization multiplier `0x6c078965`
+  - twist constant `0x9908b0df`
+  - temper masks `0x9d2c5680` and `0xefc60000`
+- the generator consumes this state repeatedly for bounded integer and normalized floating-point random values.
+
+### Algorithm/profile factory
+The factory at `0x8e5220` dispatches 8 internal algorithm/profile IDs. The factory itself is proven to branch on a small integer in the range `1..8`; values outside that range take a separate default-profile path at `0x8e56fc`.
+
+The factory jump-table destinations are:
+- input ID 1 → `0x8e524b`
+- input ID 2 → `0x8e5520`
+- input ID 3 → `0x8e5356`
+- input ID 4 → `0x8e53ec`
+- input ID 5 → `0x8e52e1`
+- input ID 6 → `0x8e55d0`
+- input ID 7 → `0x8e5666`
+- input ID 8 → `0x8e5482`
+
+The visible style-string mapper at `0x8a7b20` is now closed. It returns these IDs:
+- Pulse → 0
+- Hook / Hook Riffs → 1
+- Guitar Hybrid → 2
+- Lead Arps → 3
+- Bass Hooks → 4
+- Bass → 5
+- Neon Drive → 6
+- Rubycon Loop → 7
+
+Those IDs feed a separate style-config dispatch table at `0xa5d48c`:
+- 0 → `0x8a816f`
+- 1 → `0x8a81dd`
+- 2 → `0x8a809c`
+- 3 → `0x8a811a`
+- 4 → `0x8a8047`
+- 5 → `0x8a822f`
+- 6 → `0x8a800a`
+- 7 → `0x8a800a`
+
+The shared `0x8a800a` block explicitly checks the original style ID and applies an additional parameter when it is `6`, which separates Neon Drive from Rubycon Loop even though they share the same structural default block. The manual's visible `Hybrid` card follows a separate content-selection path and is not represented by this string mapper; it is therefore intentionally not forced into one of the numeric IDs.
+
+The generator factory `0x8e5220` remains a separate internal profile factory whose input is 1-based (1..8) after decrementing the supplied value. The normal visible-style config path does **not** write 1..8 into `config+0x58`: it writes event/profile type encodings 94 (`0x5e`) or 96 (`0x60`), so the factory normally follows its explicit default/profile path at `0x8e56fc`. The 1..8 factory cases are therefore an internal profile-family layer, not a direct visible-style enum.
+
+Visible style config branch evidence:
+- Pulse writes `+0x2c/+0x3c/+0x4c` preset float/double groups and type 94.
+- Hook writes `+0x2c=0.85/0.78`-style parameters and type 96.
+- Guitar writes `+0x2c=0.76/0.34`-style parameters and type 96.
+- Lead Arps writes `+0x2c=0.74/0.45`-style parameters and type 94.
+- Bass Hooks writes `+0x2c=0.74/0.28`-style parameters and type 94.
+- Neon Drive and Rubycon Loop share the structural default branch but ID 6 applies an additional parameter; both use the same event/profile type family.
+
+The exact semantic names of every float field are intentionally not guessed. Their storage and value families are verified; mapping each field to UI labels remains an empirical task.
+
+### Runtime profile probes
+The live generator input at `config+0x58` was experimentally overridden with values 1, 2, 4, 6, 7 and 8. The factory received the corresponding IDs and produced distinct pre-dispatch states. These probes are useful only for the internal factory itself; they are not evidence that visible styles use those IDs.
+
+### Note/value mode path
+The note/value path at `0x8e7290` is now partially closed:
+- candidate input range is `high-low` from `[rdi+0xc]-[rdi+0x8]`
+- mode `[rdi+0x10]` selects exactly four scaling constants through table `0xa5e6a4`
+- mode 0 → `0.28`
+- mode 1 → `0.62`
+- mode 2 → `0.58`
+- mode 3 → `0.52`
+- modes outside 0..3 use an integer half-range fallback
+- the scaled integer offset is added to a selected MIDI candidate and then clamped to the configured low/high range
+- the resulting event record stores pitch/int, absolute time/duration double, normalized velocity-like double, and metadata fields
+- downstream normalization uses profile bytes/flags and constants such as 0.74/0.76, 0.78/0.58, 1.08 and 1.35 for velocity-related shaping.
+
+### Random parameter shaper 0x8e9550
+This helper is now characterized at the algorithmic level:
+- starts from an integer index multiplied by profile double +0x20
+- when spread +0x50 is positive, applies a linear factor of 1 + 0.5 * spread
+- when the second mode +0x54 is active, uses logarithmic transforms (logl) to sample a non-linear distribution
+- obtains the random input from the same MT19937 primitive 0x8e47a0
+- maps the generated random value through normalized double constants around 1.0 and clamps the result back to a non-negative range
+- the helper therefore explains the binary evidence for Riffers non-uniform parameter randomization rather than simple uniform noise
+
+Verified constants:
+- 0x9ea1e0 = double 0.5
+- 0x9ea1b8 = double 1.0
+- 0x9ea014 = float 2.0
+- 0x9ea3a0 = four 0x80000000 negative-zero masks
+
+### Config normalization
+`0x8e4960` clamps MIDI-like integer bounds to `0..127`, enforces ordered low/high values, clamps several floating-point fields, and normalizes additional parameter ranges before generation.
+
+### Pitch candidate preparation
+`0x8e4f00` builds a unique integer candidate vector:
+- MIDI-like values are constrained to `0..127`
+- candidate pitch classes are normalized before candidate creation
+- duplicates are explicitly rejected
+- the result is dynamically stored as a `std::vector<int>`-like structure
+
+The previously suspected helper `0x8e7b30` is **not** a pitch-transform routine. It is a 10-way variant/event-object factory selected by an integer `0..9`, allocating small typed payload objects. It is called by the actual note-value path around `0x8e7358`. The real pitch/value transformation remains open in the surrounding `0x8e73xx` logic and its callers.
+
+### Step/pattern layer
+`0x8e57e0` operates on a dynamically allocated 64-bit bitset:
+- one bit per generated step
+- 64-step word addressing
+- deterministic allocation/zeroing
+- a style/profile pattern is established first and repeated across the requested step domain
+- active-step count is divided by the effective step count to obtain current density
+- target density is clamped to `0.04..0.96`
+- target density is read from the normalized style-config density field (`+0x2c`) plus the generation delta
+- profile scaling is:
+  `((1 - config[0x30]) * 0.4) + (config[0x34] * 0.26) + 0.5`
+- thinning probability has the form:
+  `clamp(0.05 * config[0x34] + (currentDensity - targetDensity) * scale, 0, 1)`
+  for non-protected steps
+- steps divisible by 4 are explicitly skipped by the thinning branch, protecting downbeats
+- adding probability has the form:
+  `clamp(0.04 * config[0x34] + factor * max(targetDensity - currentDensity, 0) * scale, 0, 1)`
+  where the factor is `0.5` on downbeats and `0.8 + 0.4 * config[0x04]` on non-downbeats
+- both branches use the same MT19937-derived normalized random source
+- the random source uses a logarithmic/non-uniform transform before the final comparison
+- a late post-pass checks that a usable pattern remains when the profile enables that behavior
+
+Verified global constants:
+- `0.04` target-density floor
+- `0.96` target-density ceiling
+- `0.05` thinning base
+- `0.04` adding base
+- `0.5` downbeat add factor
+- `0.8` non-downbeat add base
+- `0.4` profile scale contribution
+- `0.26` profile scale contribution
+
+Visible style density presets independently observed in the style-config layer:
+- Pulse: density-like `0.70`, companion parameter `0.20`, profile `0.85/0.14` group
+- Hook: `0.78`, companion `0.32`, profile `0.85/0.78`
+- Guitar Hybrid: `0.76`, companion `0.34`
+- Lead Arps: `0.74`, companion `0.45`
+- Bass Hooks: `0.74`, companion `0.28`
+
+The exact UI semantic names of every companion field remain deliberately unguessed, but their numerical role in the density algorithm is now closed.
+
+### Parameter randomization
+The generator and its helpers repeatedly produce normalized random floating-point values and use logarithmic interpolation before storing output values. Confirmed parameter families from binary strings and code:
+- Pitch
+- Duration
+- Velocity
+- Density
+- Bend
+
+UI strings additionally confirm:
+- Smart Randomization
+- Random seed display
+- Randomize Pitch/Duration/Velocity/Density/Bend
+- Fill empty 16th-note steps with root ghost notes
+- Lock pitch range
+
+## Style-selection pipeline — 2026-12-03
+
+The visible **Pick a Style** UI is confirmed in the live standalone runtime. The current Riffer 4.1.0 build exposes eight visible entries:
+- Pulse
+- Hook Riffs
+- Guitar Hybrid
+- Lead Arps
+- Bass Hooks
+- Neon Drive
+- Rubycon Loop
+- Hybrid
+
+The binary contains a dedicated visible-style mapper at 0x8a7b20. Its explicit string branches return:
+- Pulse → 0
+- Hook → 1
+- Guitar → 2
+- Lead Arps → 3
+- Bass Hooks → 4
+- Neon Drive → 6
+- Rubycon Loop → 7
+- unmatched/fallback → 5
+
+The important finding is that these mapper IDs are **not** the same thing as the later factory profile index. A separate style-config dispatch table exists at 0xa5d48c, and the profile factory has its own eight-entry jump table. Runtime evidence confirms the distinction: a real generation state selected through the live UI reached the generator with config+0x58 = 5 and the factory with ESI = 5, while the visible Pulse mapper branch returns 0.
+
+The caller at 0x8a7dc0 consumes the visible mapper result and indexes a separate float table at 0xa5ec70. The eight observed float constants are:
+0.60, 0.68, 0.64, 0.78, 0.68, 0.64, 0.65, 0.65.
+
+This establishes a three-layer model:
+visible style label → mapper/style-config ID → generator/factory profile
+rather than a single shared style number.
+
+### Runtime style-generation evidence
+
+A controlled live Pulse selection was performed in the standalone UI and followed by the real generation button under Xvfb/GDB. The post-selection generator capture differed from the startup capture in the leading configuration words while retaining the observed +0x58/+0x5c/+0x60 values. This proves that style selection changes generator configuration, but the current evidence does not yet justify assigning each changed field a semantic name.
+
+The live Pulse capture is therefore **RUNTIME verified**, while the complete eight-style mapping into downstream factory profiles remains **STATIC/INFERRED**.
+
+### Event record and downstream ordering
+
+The per-step generator `0x8e6250` writes a fixed `0x30`-byte event record:
+
+| Offset | Observed field |
+|---:|---|
+| `+0x00` | current pitch/value integer |
+| `+0x08` | double used as the event time/order key |
+| `+0x10` | second generated double; semantic identity is still open |
+| `+0x18` | profile/source integer |
+| `+0x1c` | previous pitch, verified from the prior record `[record-0x30]` |
+| `+0x20` | generated metadata integer |
+| `+0x24` | byte flag |
+| `+0x25` | byte flag |
+| `+0x28` | current event context integer |
+| `+0x2c` | generated event index |
+
+The container advances by exactly `0x30` bytes per event. A later ordering consumer compares the `+0x08) doubles and uses `+0x2c) as the deterministic tie-breaker, so `+0x08) is verified as the event ordering/time key. The semantic label `onset` is still avoided because native MIDI parity has not yet been established.
+
+The same generator path contains distinct parameter/lane inputs at the supplied secondary profile object:
+- `+0x34`
+- `+0x38`
+- `+0x3c`
+- `+0x44`
+- `+0x4c`
+and a gate/enable byte at `+0x6d).
+
+These fields are consumed by separate logarithmic/random shaping passes, but their exact UI semantics (Pitch/Duration/Velocity/Density/Bend) are intentionally not assigned yet.
+
+## Known open RE blocks
+
+1. Exact semantic names and constructor sources for the lane fields `+0x34/+0x38/+0x3c/+0x44/+0x4c`.
+2. Exact semantic identity of event-record `+0x10` and its native MIDI meaning.
+3. Full downstream duration/velocity shaping around `0x8e74xx..`, including the role of profile bytes/flags and helper `0x8e9550`.
+4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
+5. Runtime capture of generator input/output for fixed real UI states and seeds.
+6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
+7. Exact mapping of the separate visible `Hybrid` content-selection path into the internal engine set.
+
+Closed in this pass:
+- `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
+- `0x8e7290` has four verified mode branches with multipliers `0.28/0.62/0.58/0.52`.
+- visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
+- the event record is fixed-size `0x30) bytes; `+0x1c) is previous pitch, `+0x2c) is event index, and `+0x08) is the ordering/time key.
+
+## Runtime verification — 2026-12-03
+
+A live reference-runtime probe under Xvfb/GDB reached the real generator and factory path. The observed generator input was:
+- `config+0x58 = 0x5`
+- `config+0x5c = 0x60`
+- `config+0x60 = 0x8`
+- factory `ESI = 5`
+
+This is runtime evidence for one real generation state only; it does **not** assign visible-style semantics to factory profile 5.
+
+Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
+
+The binary-backed verification suite now passes **22/22** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+
+## Research discipline
+
+This is a clean-room behavioral reconstruction. No proprietary source code is copied into game projects. Observations from the reference binary are converted into independent specifications/tests only.

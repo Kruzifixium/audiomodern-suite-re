@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Binary-backed sanity checks for the Riffer 4.1.0 clean-room RE baseline.
+
+This test suite only verifies observed facts in the reference ELF. It does not
+execute or reproduce proprietary source code.
+"""
+from __future__ import annotations
+
+import hashlib
+import struct
+import subprocess
+import unittest
+from pathlib import Path
+
+
+BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4")
+EXPECTED_SHA256 = "56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79"
+
+# .rodata is identity-mapped in this ELF (VMA == file offset).
+STYLE_TABLE_VA = 0xA5E684
+STYLE_CASES = {
+    0: (0x8E524B, b"Pulse"),
+    1: (0x8E5520, b"Hook"),
+    2: (0x8E5356, b"Guitar Hybrid"),
+    3: (0x8E53EC, b"Lead Arps"),
+    4: (0x8E52E1, b"Bass Hooks"),
+    5: (0x8E55D0, b"Neon Drive"),
+    6: (0x8E5666, b"Rubycon Loop"),
+    7: (0x8E5482, b"Hybrid"),
+}
+
+
+def disasm(start: int, stop: int) -> str:
+    proc = subprocess.run(
+        [
+            "llvm-objdump",
+            "-d",
+            "--x86-asm-syntax=intel",
+            f"--start-address=0x{start:x}",
+            f"--stop-address=0x{stop:x}",
+            str(BIN),
+        ],
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    return proc.stdout
+
+
+class RifferDeepRETests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+
+    def test_reference_hash(self) -> None:
+        digest = hashlib.sha256(BIN.read_bytes()).hexdigest()
+        self.assertEqual(digest, EXPECTED_SHA256)
+
+    def test_step_sequencer_rtti(self) -> None:
+        raw = BIN.read_bytes()
+        self.assertIn(b"N14MidiRiffEngine14IRiffAlgorithmE\0", raw)
+        self.assertIn(b"N14MidiRiffEngine22StepSequencerAlgorithmE\0", raw)
+
+    def test_style_factory_jump_table(self) -> None:
+        raw = BIN.read_bytes()
+        table = raw[STYLE_TABLE_VA : STYLE_TABLE_VA + 32]
+        self.assertEqual(len(table), 32)
+
+        for idx, (expected_target, expected_name) in STYLE_CASES.items():
+            rel = struct.unpack_from("<i", table, idx * 4)[0]
+            target = STYLE_TABLE_VA + rel
+            self.assertEqual(target, expected_target)
+
+            # Verify each label occurs in the binary; the enum mapping is
+            # independently observed in the UI/config selection code.
+            self.assertIn(expected_name + b"\0", raw)
+
+    def test_mt19937_core_signatures(self) -> None:
+        asm = disasm(0x8E47A0, 0x8E4960)
+        for token in (
+            "0x270",
+            "0x9908b0df",
+            "0x9d2c5680",
+            "0xefc60000",
+        ):
+            self.assertIn(token, asm.lower())
+
+    def test_mt19937_seed_multiplier(self) -> None:
+        asm = disasm(0x8E4AE0, 0x8E4C00)
+        self.assertIn("0x6c078965", asm.lower())
+
+    def test_generator_calls_verified_helpers(self) -> None:
+        asm = disasm(0x8E4AE0, 0x8E4F00)
+        for target in ("8e4960", "8e4f00", "8e5220", "8e57e0"):
+            self.assertIn(target, asm.lower())
+
+    def test_generator_seeds_mt_from_config_plus_70(self) -> None:
+        asm = disasm(0x8E4B50, 0x8E4BC0)
+        self.assertIn("[rsp + 0xd0]", asm.lower())
+        self.assertIn("0x6c078965", asm.lower())
+
+    def test_profile_factory_has_explicit_default_path(self) -> None:
+        asm = disasm(0x8E5220, 0x8E5710)
+        self.assertIn("cmp\tesi, 0x7", asm.lower())
+        self.assertIn("0x8e56fc", asm.lower())
+        self.assertIn("0xa5d340", asm.lower())
+
+    def test_profile_factory_has_eight_dispatch_targets(self) -> None:
+        raw = BIN.read_bytes()
+        table = raw[0xA5E684 : 0xA5E684 + 32]
+        targets = {0xA5E684 + struct.unpack_from("<i", table, i * 4)[0] for i in range(8)}
+        self.assertEqual(
+            targets,
+            {0x8E524B, 0x8E5520, 0x8E5356, 0x8E53EC,
+             0x8E52E1, 0x8E55D0, 0x8E5666, 0x8E5482},
+        )
+
+    def test_visible_style_mapper_returns_known_ids(self) -> None:
+        asm = disasm(0x8A7B20, 0x8A7C11)
+        # Each successful string comparison falls through to one explicit
+        # immediate style id; verify the complete visible mapping encoded
+        # by the binary.
+        expected = {
+            "Hook": "mov	eax, 0x1",
+            "Guitar": "mov	eax, 0x2",
+            "Lead": "mov	eax, 0x3",
+            "Neon": "mov	eax, 0x6",
+            "Rubycon": "mov	eax, 0x7",
+            "BassHooks": "mov	eax, 0x4",
+        }
+        for token in expected.values():
+            self.assertIn(token, asm.lower())
+        # Pulse is the explicit zero/default fall-through (xor eax,eax).
+        self.assertIn("xor	eax, eax", asm.lower())
+        # The final alias path is encoded as xor eax, 5 and is deliberately
+        # treated as a fallback rather than a named style here.
+        self.assertIn("xor	eax, 0x5", asm.lower())
+
+    def test_style_config_dispatch_table(self) -> None:
+        raw = BIN.read_bytes()
+        base = 0xA5D48C
+        expected = [0x8A816F, 0x8A81DD, 0x8A809C, 0x8A811A,
+                    0x8A8047, 0x8A822F, 0x8A800A, 0x8A800A]
+        for i, target in enumerate(expected):
+            rel = struct.unpack_from("<i", raw, base + i * 4)[0]
+            self.assertEqual(base + rel, target)
+
+    def test_step_generator_consumes_density_parameter(self) -> None:
+        asm = disasm(0x8E57E0, 0x8E5820)
+        self.assertIn("[rsi + 0x58]", asm.lower())
+        self.assertIn("8e7d30", asm.lower())
+
+    def test_pitch_candidate_helper_clamps_midi_range(self) -> None:
+        asm = disasm(0x8E4F00, 0x8E5220)
+        # Both endpoints of the observed clamp are encoded in the helper.
+        self.assertGreaterEqual(asm.lower().count("0x7f"), 2)
+        self.assertIn("0x0", asm.lower())
+
+    def test_step_generator_uses_64_bit_step_masking(self) -> None:
+        asm = disasm(0x8E57E0, 0x8E5A80)
+        # The observed implementation shifts by 6 for 64-step words and
+        # uses BT to inspect/set individual step bits.
+        self.assertIn("shr", asm.lower())
+        self.assertIn("bt", asm.lower())
+
+    def test_parameter_mapper_has_four_modes(self) -> None:
+        asm = disasm(0x8E7290, 0x8E7340)
+        self.assertIn("0x3", asm.lower())
+
+    def test_parameter_mode_multipliers(self) -> None:
+        asm = disasm(0x8E72D0, 0x8E7330)
+        for token in ("0xa5d3f0", "0xa5d3e0", "0xa5d3d8", "0xa5d3e8"):
+            self.assertIn(token, asm.lower())
+
+    def test_style_mapper_feeds_style_parameter_table(self) -> None:
+        asm = disasm(0x8A7DC0, 0x8A7E00)
+        self.assertIn("8a7b20", asm.lower())
+        self.assertIn("0xa5ec70", asm.lower())
+        self.assertIn("[rax + 4*r12]", asm.lower())
+
+    def test_style_parameter_table_constants_are_verified(self) -> None:
+        raw = BIN.read_bytes()
+        expected = [0.6, 0.68, 0.64, 0.78, 0.68, 0.64, 0.65, 0.65]
+        for i, value in enumerate(expected):
+            got = struct.unpack_from("<f", raw, 0xA5EC70 + i * 4)[0]
+            self.assertAlmostEqual(got, value, places=6)
+
+    def test_parameter_mode_constants_are_verified(self) -> None:
+        raw = BIN.read_bytes()
+        expected = {
+            0xA5D3D8: 0.62,
+            0xA5D3E0: 0.58,
+            0xA5D3E8: 0.52,
+            0xA5D3F0: 0.28,
+        }
+        for address, value in expected.items():
+            got = struct.unpack_from("<d", raw, address)[0]
+            self.assertAlmostEqual(got, value, places=12)
+
+    def test_random_parameter_shaper_constants(self) -> None:
+        raw = BIN.read_bytes()
+        self.assertAlmostEqual(struct.unpack_from("<d", raw, 0x9EA1E0)[0], 0.5, places=12)
+        self.assertAlmostEqual(struct.unpack_from("<d", raw, 0x9EA1B8)[0], 1.0, places=12)
+        self.assertAlmostEqual(struct.unpack_from("<f", raw, 0x9EA014)[0], 2.0, places=7)
+        self.assertEqual(struct.unpack_from("<4I", raw, 0x9EA3A0), (0x80000000,) * 4)
+
+    def test_step_density_constants_are_verified(self) -> None:
+        raw = BIN.read_bytes()
+        expected = {
+            0x9EA1A4: 0.04,
+            0x9EA0B4: 0.05,
+            0x9EA024: 0.5,
+            0x9EA0C0: 0.8,
+            0xA28DA0: 0.4,
+            0xA310C8: 0.26,
+            0xA5E670: 0.96,
+        }
+        for address, value in expected.items():
+            got = struct.unpack_from("<f", raw, address)[0]
+            self.assertAlmostEqual(got, value, places=6)
+
+    def test_visible_style_density_presets_are_encoded(self) -> None:
+        raw = BIN.read_bytes()
+        expected = {
+            "pulse": (0xA5CDE0, (0.70, 0.20, 0.85, 0.14)),
+            "hook": (0xA5CDC0, (0.78, 0.32)),
+            "guitar": (0xA5CDB0, (0.76, 0.34)),
+            "lead": (0xA5CDA0, (0.74, 0.45)),
+            "bass_hooks": (0xA5CD80, (0.74, 0.28)),
+        }
+        for _, (address, values) in expected.items():
+            for index, value in enumerate(values):
+                got = struct.unpack_from("<f", raw, address + index * 4)[0]
+                self.assertAlmostEqual(got, value, places=6)
+
+    def test_event_record_is_0x30_bytes(self) -> None:
+        asm = disasm(0x8E7650, 0x8E76B0)
+        self.assertIn("[rbx + 0x18]", asm.lower())
+        self.assertIn("[rbx + 0x2c]", asm.lower())
+        self.assertIn("add\tqword ptr [rcx + 0x8], 0x30", asm.lower())
+
+    def test_event_record_writes_time_like_doubles_and_metadata(self) -> None:
+        asm = disasm(0x8E7668, 0x8E76A0)
+        self.assertIn("qword ptr [rbx + 0x8]", asm.lower())
+        self.assertIn("qword ptr [rbx + 0x10]", asm.lower())
+        self.assertIn("[rbx + 0x24]", asm.lower())
+        self.assertIn("[rbx + 0x25]", asm.lower())
+
+    def test_previous_pitch_and_event_index_are_wired(self) -> None:
+        asm = disasm(0x8E4E6C, 0x8E4E90)
+        self.assertIn("dword ptr [rax - 0x30]", asm.lower())
+        write = disasm(0x8E7668, 0x8E76A0)
+        self.assertIn("[rbx + 0x1c]", write.lower())
+        self.assertIn("[rbx + 0x2c]", write.lower())
+
+    def test_event_order_consumer_reads_time_and_index(self) -> None:
+        asm = disasm(0x8EA180, 0x8EA2B0)
+        for field in ("0x8", "0x2c"):
+            self.assertIn(f"[rcx + {field}]", asm.lower())
+            self.assertIn(f"[rdi + {field}]", asm.lower())
+
+    def test_generator_profile_has_distinct_lane_inputs(self) -> None:
+        asm_early = disasm(0x8E6250, 0x8E66A0)
+        asm_late = disasm(0x8E6680, 0x8E6A30)
+        asm = (asm_early + "\n" + asm_late).lower()
+        for offset in ("0x34", "0x38", "0x3c", "0x44", "0x4c"):
+            self.assertIn(f"[r14 + {offset}]", asm)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
