@@ -342,6 +342,20 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
         self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
 
+    def test_compact_0x18_chain_starts_from_style_profile_builder(self) -> None:
+        caller = disasm(0x8A75E7, 0x8A7647).lower()
+        profile = disasm(0x8A7DC0, 0x8A7E84).lower()
+        # The consumed compact-record vector is downstream of the style
+        # profile builder: caller -> profile builder -> processing function.
+        self.assertIn("call\t0x8a7dc0", caller)
+        self.assertIn("lea\trdi, [rsp + 0x68]", caller)
+        self.assertIn("call\t0x8a8410", caller)
+        self.assertIn("call\t0x8a7b20", profile)
+        self.assertIn("0xa5ec70", profile)
+        self.assertIn("mov\tdword ptr [rbx + 0x8], 0x3c", profile)
+        self.assertIn("mov\tqword ptr [rbx + 0x10]", profile)
+        self.assertIn("movups\txmmword ptr [rbx + 0x18]", profile)
+
     def test_compact_0x18_producer_result_reaches_consumer_vector(self) -> None:
         producer = disasm(0x8A88D6, 0x8A8AB0).lower()
         consumer = disasm(0x8A970A, 0x8A9780).lower()
