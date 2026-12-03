@@ -248,6 +248,8 @@ The field `+0x44` is now **VERIFIED as the velocity/volume shaping lane input** 
 
 The event field `+0x10` is now **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by profile `+0x48` (first float of the normalized 4-float block), then converted to double and multiplied by profile `+0x20`; additional mode/flag normalization uses fields from the supplied event-context object, after which the resulting double is written to `event +0x10`. The higher-level consumer at `0x8a8da7` rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. This closes the internal duration semantics; exact final MIDI note-off timing/parity is still a separate downstream question.
 
+Immediately downstream, `0x8a98d0..0x8a9958` materializes a second compact event representation with a fixed `0x18`-byte stride. The verified layout is: `+0x00` DWORD, `+0x04` BYTE, `+0x05` BYTE flag `1`, `+0x08` DWORD, `+0x0c` DWORD, and `+0x10` QWORD. The surrounding vector stores begin/end/capacity at `+0/+0x8/+0x10`. These fields are intentionally not given semantic MIDI labels yet; this is a structural/data-flow fact only.
+
 ## Generator → factory linkage — 2026-12-03
 
 The generator at `0x8e4ae0` receives a prepared config object through `RDX`.
@@ -384,7 +386,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **36/36** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **37/37** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 

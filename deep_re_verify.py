@@ -324,6 +324,24 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("0x89d2c0", asm)
         self.assertIn("0x89ed30", asm)
 
+    def test_generator_builds_secondary_0x18_byte_records(self) -> None:
+        asm = disasm(0x8A98D0, 0x8A9960).lower()
+        # The generator consumer materializes a compact secondary event
+        # representation with a fixed 0x18-byte stride. Verified fields:
+        # +0x00 DWORD, +0x04 BYTE, +0x05 BYTE flag=1, +0x08 DWORD,
+        # +0x0c DWORD and +0x10 QWORD. The enclosing vector exposes
+        # begin/end/capacity at +0/+8/+0x10. Semantic labels remain open.
+        self.assertIn("[r15 + 8*rax]", asm)
+        self.assertIn("[r15 + 8*rax + 0x4]", asm)
+        self.assertIn("[r15 + 8*rax + 0x5]", asm)
+        self.assertIn("[r15 + 8*rax + 0x8]", asm)
+        self.assertIn("[r15 + 8*rax + 0xc]", asm)
+        self.assertIn("[r15 + 8*rax + 0x10]", asm)
+        self.assertIn("add\tr13, 0x18", asm)
+        self.assertIn("mov\tqword ptr [rdx], r15", asm)
+        self.assertIn("mov\tqword ptr [rdx + 0x8], r13", asm)
+        self.assertIn("mov\tqword ptr [rdx + 0x10]", asm)
+
     def test_velocity_lane_plus_44_quantizes_to_event_plus_18(self) -> None:
         velocity = disasm(0x8E7890, 0x8E7937).lower()
         event_write = disasm(0x8E7668, 0x8E76A0).lower()
