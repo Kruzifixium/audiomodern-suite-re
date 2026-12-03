@@ -365,6 +365,39 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("word ptr [rax + r15 + 0x4]", append)
         self.assertIn("memcpy", append)
 
+    def test_midi_message_collector_bridges_input_to_block_midi(self) -> None:
+        host = disasm(0x584AF0, 0x584BC2).lower()
+        ctor = disasm(0x5650B0, 0x5650F1).lower()
+        reset = disasm(0x565210, 0x565250).lower()
+        queue = disasm(0x565260, 0x5652D8).lower()
+        drain = disasm(0x5652F0, 0x5654A9).lower()
+        incoming = disasm(0x565670, 0x5656F0).lower()
+        message = disasm(0x7F3950, 0x7F3986).lower()
+        raw = BIN.read_bytes()
+
+        # Host +0x2e0 is a JUCE MidiMessageCollector instance. Its public
+        # lifecycle is visible in the reference as reset(sample-rate),
+        # addMessageToQueue(MidiMessage), handleIncomingMidiMessage(...),
+        # and removeNextBlockOfMessages(MidiBuffer, numSamples).
+        self.assertIn(b"N4juce20MidiMessageCollectorE\0", raw)
+        self.assertIn("0x1fca8b0", ctor)
+        self.assertIn("0x1fca8e8", ctor)
+        self.assertIn("[rbx + 0x50]", reset)
+        self.assertIn("0x7f39c0", reset)
+        self.assertIn("[r12 + 0x8]", queue)
+        self.assertIn("0x7f3970", queue)
+        self.assertIn("[r13 + 0x40]", drain)
+        self.assertIn("0x7f3930", drain)
+        self.assertIn("0x7f3b30", drain)
+        self.assertIn("[r12 + 0x8]", incoming)
+        self.assertIn("0x7f3970", incoming)
+        # The MidiMessage layout consumed by 0x7f3970 is timestamp at +0x08,
+        # size at +0x10, and inline/heap payload rooted at +0x00.
+        self.assertIn("[rsi + 0x10]", message)
+        self.assertIn("[rsi]", message)
+        self.assertIn("[r14 + 0x2e0]", host)
+        self.assertIn("0x5650b0", host)
+
     def test_raw_midi_scheduler_queues_and_drains_timestamped_records(self) -> None:
         queue = disasm(0x55CD10, 0x55CE4C).lower()
         drain = disasm(0x55CF00, 0x55D069).lower()

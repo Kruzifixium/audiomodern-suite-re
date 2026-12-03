@@ -334,10 +334,24 @@ A second scheduling path around 0x55cd10 applies an additional time transform be
 ### Timestamped raw-event scheduler
 Function `0x55cd10` is **VERIFIED** as a timestamped raw-event queue builder. It reads an existing iterator/container, obtains raw MIDI bytes and length through `0x7f3930`, computes the event timestamp from the caller-supplied time base, allocates a native `0x20`-byte raw-event record through `0x7f7820`, and inserts that record into a time-ordered linked list rooted at scheduler-object `+0x1d8`. The record's timestamp is read from `+0x08`; its link field is `+0x18`.
 
-The complementary drain path `0x55cf00` is **VERIFIED** to inspect the head at `+0x1d8`, compare its `+0x08` timestamp against the current transport position, remove due records, send them through the output sink at scheduler-object `+0x1a8` and `0x56d0c0`, then release the raw record through `0x7f7cd0`. No direct call from the Riffer generator/compact-event path into `0x55cd10` or `0x55cc70` has been established yet. The remaining producer question is therefore specifically: **which subsystem populates the raw-event iterator consumed by the scheduler?**
-The immediate producer bridge is now **VERIFIED**: the host object initializes separate raw-event containers at `+0x2d0` and `+0x2e0`; `0x5652f0` transforms the existing source container at `+0x2e0` into the scheduler-side container at `+0x2d0`, using the raw-record iterator/append helpers `0x7f3930` and `0x7f3b30`, after which `0x55cd10` consumes `+0x2d0`. The source container itself is the remaining upstream boundary.
+The complementary drain path `0x55cf00` is **VERIFIED** to inspect the head at `+0x1d8`, compare its `+0x08` timestamp against the current transport position, remove due records, send them through the output sink at scheduler-object `+0x1a8` and `0x56d0c0`, then release the raw record through `0x7f7cd0`. The scheduler's immediate input is now identified as a block-MIDI path, not an unknown generator-owned raw-event container.
 
-Function `0x7f3b30` is also **VERIFIED** as the raw-byte append/insert helper used by this container family: it parses the incoming MIDI status byte, determines message length, grows the backing buffer as required, writes the tick/order DWORD and WORD byte length header, then copies the actual MIDI bytes after the six-byte header. This is a concrete binary boundary where MIDI bytes become materialized in the raw-event container.
+### MIDI input → block-MIDI bridge
+The previous `+0x2e0 source-container` label is **CORRECTED**. Host construction at `0x584af0` initializes `+0x2e0` by calling `0x5650b0`; that constructor installs a vtable/typeinfo containing `N4juce20MidiMessageCollectorE`. The object therefore belongs to JUCE's `MidiMessageCollector` family, not to the generator's raw-event format.
+
+The relevant lifecycle is statically **VERIFIED**:
+- `0x565210` stores the sample-rate-like double at `+0x50`, resets the internal message buffer at `+0x40`, and establishes the collector timing base.
+- `0x565260` consumes a JUCE-shaped `MidiMessage` (`+0x08` timestamp, `+0x10` size, payload rooted at `+0x00`) and queues it into the collector's internal `+0x40` buffer through `0x7f3970`.
+- `0x565670` has the same `MidiMessage` timestamp/payload access pattern and is the virtual incoming-MIDI callback path that feeds the collector queue.
+- `0x5652f0` drains the collector queue into the separate host-side block-MIDI buffer at `+0x2d0`, iterating queued records through `0x7f3930` and materializing them with `0x7f3b30`.
+
+The resulting transport chain is therefore:
+
+**incoming MIDI callback → `MidiMessageCollector` at `+0x2e0` → block-MIDI buffer `+0x2d0` → `0x55cd10` timestamp scheduler → `0x55cf00` → `0x56d0c0` / ALSA**.
+
+This is a distinct realtime MIDI-input path. It must **not** be conflated with the Riffer generator's `0x30`-byte event records or the unresolved generator-event → raw-MIDI serialization path.
+
+Function `0x7f3b30` is **VERIFIED** as the raw-byte append/insert helper used when converting the block-MIDI records into the scheduler-compatible raw-event representation: it parses the incoming MIDI status byte, determines message length, grows the backing buffer as required, writes the tick/order DWORD and WORD byte length header, then copies the actual MIDI bytes after the six-byte header.
 
 
 ### Generator event → note/MIDI data bridge
