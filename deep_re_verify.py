@@ -313,6 +313,17 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("[r14 + 0xc]", asm)
         self.assertIn("qword ptr [rbx + 0x10]", asm)
 
+    def test_event_fields_feed_note_length_and_velocity_consumers(self) -> None:
+        asm = disasm(0x8A8D98, 0x8A8F40).lower()
+        # The higher-level consumer converts generator event +0x08/+0x10
+        # into a start/length pair for 0x89d2c0 and passes event +0x18
+        # as the velocity byte to 0x89ed30.
+        self.assertIn("[r15 + 0x8]", asm)
+        self.assertIn("[r15 + 0x10]", asm)
+        self.assertIn("[r15 + 0x18]", asm)
+        self.assertIn("0x89d2c0", asm)
+        self.assertIn("0x89ed30", asm)
+
     def test_velocity_lane_plus_44_quantizes_to_event_plus_18(self) -> None:
         velocity = disasm(0x8E7890, 0x8E7937).lower()
         event_write = disasm(0x8E7668, 0x8E76A0).lower()

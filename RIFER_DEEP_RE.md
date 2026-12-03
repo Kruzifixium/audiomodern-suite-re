@@ -246,7 +246,7 @@ and a gate/enable byte at `+0x6d).
 
 The field `+0x44` is now **VERIFIED as the velocity/volume shaping lane input** for the generated event value: the `0x8e78xx` path reads `[r12+0x44]`, incorporates it into the randomized integer value, quantizes to an integer, clamps the result to `1..127`, and the event writer stores that exact integer in `event +0x18`. The remaining lane fields are still deliberately unassigned.
 
-The event field `+0x10` is now **algebraically characterized** but intentionally not given a semantic name. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by profile `+0x48` (first float of the normalized 4-float block), then converted to double and multiplied by profile `+0x20`; additional mode/flag normalization uses fields from the supplied event-context object, after which the resulting double is written directly to `event +0x10`. This is a verified data-flow description, not yet proof that the value is specifically MIDI duration.
+The event field `+0x10` is now **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by profile `+0x48` (first float of the normalized 4-float block), then converted to double and multiplied by profile `+0x20`; additional mode/flag normalization uses fields from the supplied event-context object, after which the resulting double is written to `event +0x10`. The higher-level consumer at `0x8a8da7` rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. This closes the internal duration semantics; exact final MIDI note-off timing/parity is still a separate downstream question.
 
 ## Generator → factory linkage — 2026-12-03
 
@@ -354,7 +354,7 @@ This section intentionally does not claim E2E MIDI parity: the fresh UI/GDB enco
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
-2. Exact semantic identity of event-record `+0x10` and its producer-side conversion into raw MIDI timing/note-off behavior.
+2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
 3. Full downstream duration/velocity shaping around `0x8e74xx..`, including the remaining profile bytes/flags and helper `0x8e9550`.
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
@@ -364,7 +364,7 @@ Closed in this pass:
 - `+0x44` is the velocity/volume shaping input for generated events; its path clamps the resulting event value to `1..127` and writes it to `event +0x18`.
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.62/0.58/0.52`.
-- event `+0x10` has a verified algebraic producer path through profile `+0x48` and `+0x20`, while its semantic MIDI role remains open.
+- event `+0x10` is an internal note-length/duration parameter: `0x8a8da7` rescales it and passes it with the event start to `0x89d2c0`; final MIDI note-off timing remains a separate parity question.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
 - Neon Drive and Rubycon Loop share `0x8a800a` but use an explicit ID split with selector values `0.35` and `0.25` respectively.
 - the visible Hybrid card was captured in the live UI as mapper input `"Hybrid"` and the mapper returned ID `5` in a dedicated GDB finish probe.
@@ -384,7 +384,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **35/35** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **36/36** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
