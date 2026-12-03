@@ -303,6 +303,16 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("[rbx + 0x24]", asm.lower())
         self.assertIn("[rbx + 0x25]", asm.lower())
 
+    def test_event_secondary_double_uses_profile_48_and_20(self) -> None:
+        asm = disasm(0x8E7540, 0x8E7680).lower()
+        # The second event double is algebraically tied to the normalized
+        # profile +0x48 float and profile +0x20 double, with additional
+        # mode/flag shaping before the final write to event +0x10.
+        self.assertIn("[r12 + 0x48]", asm)
+        self.assertIn("[r12 + 0x20]", asm)
+        self.assertIn("[r14 + 0xc]", asm)
+        self.assertIn("qword ptr [rbx + 0x10]", asm)
+
     def test_velocity_lane_plus_44_quantizes_to_event_plus_18(self) -> None:
         velocity = disasm(0x8E7890, 0x8E7937).lower()
         event_write = disasm(0x8E7668, 0x8E76A0).lower()
