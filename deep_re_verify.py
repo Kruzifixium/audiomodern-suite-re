@@ -274,6 +274,19 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("[rbx + 0x24]", asm.lower())
         self.assertIn("[rbx + 0x25]", asm.lower())
 
+    def test_velocity_lane_plus_44_quantizes_to_event_plus_18(self) -> None:
+        velocity = disasm(0x8E7890, 0x8E7937).lower()
+        event_write = disasm(0x8E7668, 0x8E76A0).lower()
+        # +0x44 is read from the generator profile while the resulting
+        # velocity candidate is quantized to an integer and clamped to the
+        # MIDI velocity range 1..127 before being written to event +0x18.
+        self.assertIn("movss\txmm0, dword ptr [r12 + 0x44]", velocity)
+        self.assertIn("cvttss2si\tr15d, xmm0", velocity)
+        self.assertIn("cmp\tr15d, 0x2", velocity)
+        self.assertIn("cmp\tr15d, 0x7f", velocity)
+        self.assertIn("mov\teax, 0x7f", velocity)
+        self.assertIn("mov\tdword ptr [rbx + 0x18], r15d", event_write)
+
     def test_previous_pitch_and_event_index_are_wired(self) -> None:
         asm = disasm(0x8E4E6C, 0x8E4E90)
         self.assertIn("dword ptr [rax - 0x30]", asm.lower())

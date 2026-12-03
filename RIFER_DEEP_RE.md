@@ -226,7 +226,7 @@ The per-step generator `0x8e6250` writes a fixed `0x30`-byte event record:
 | `+0x00` | current pitch/value integer |
 | `+0x08` | double used as the event time/order key |
 | `+0x10` | second generated double; semantic identity is still open |
-| `+0x18` | profile/source integer |
+| `+0x18` | generated velocity integer; clamped to `1..127` before writing |
 | `+0x1c` | previous pitch, verified from the prior record `[record-0x30]` |
 | `+0x20` | generated metadata integer |
 | `+0x24` | byte flag |
@@ -244,7 +244,7 @@ The same generator path contains distinct parameter/lane inputs at the supplied 
 - `+0x4c`
 and a gate/enable byte at `+0x6d).
 
-These fields are consumed by separate logarithmic/random shaping passes, but their exact UI semantics (Pitch/Duration/Velocity/Density/Bend) are intentionally not assigned yet.
+The field `+0x44` is now **VERIFIED as the velocity/volume shaping lane input** for the generated event value: the `0x8e78xx` path reads `[r12+0x44]`, incorporates it into the randomized integer value, quantizes to an integer, clamps the result to `1..127`, and the event writer stores that exact integer in `event +0x18`. The remaining lane fields are still deliberately unassigned.
 
 ## Style-config dispatch — 2026-12-03
 
@@ -274,14 +274,15 @@ while the semantic names of every written field remain open.
 
 ## Known open RE blocks
 
-1. Exact semantic names and constructor sources for the lane fields `+0x34/+0x38/+0x3c/+0x44/+0x4c`.
-2. Exact semantic identity of event-record `+0x10` and its native MIDI meaning.
+1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
+2. Exact native MIDI consumer semantics for event-record `+0x18` and the semantic identity of event-record `+0x10`.
 3. Full downstream duration/velocity shaping around `0x8e74xx..`, including the role of profile bytes/flags and helper `0x8e9550`.
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
 
 Closed in this pass:
+- `+0x44` is the velocity/volume shaping input for generated events; its path clamps the resulting event value to `1..127` and writes it to `event +0x18`.
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.62/0.58/0.52`.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
