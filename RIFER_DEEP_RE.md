@@ -89,13 +89,14 @@ The note/value path at `0x8e7290` is now partially closed:
 - candidate input range is `high-low` from `[rdi+0xc]-[rdi+0x8]`
 - mode `[rdi+0x10]` selects exactly four scaling constants through table `0xa5e6a4`
 - mode 0 → `0.28`
-- mode 1 → `0.62`
+- mode 1 → `0.52`
 - mode 2 → `0.58`
-- mode 3 → `0.52`
+- mode 3 → `0.62`
+  (corrected 2026-12-03: decoding table `0xa5e6a4` gives mode 1 → `0x8e731a` → `0xa5d3e8` = 0.52 and mode 3 → `0x8e7307` → `0xa5d3d8` = 0.62; the earlier listing had 1 and 3 swapped — test `test_mode_jump_table_resolves_mode_to_multiplier`)
 - modes outside 0..3 use an integer half-range fallback
 - the scaled integer offset is added to a selected MIDI candidate and then clamped to the configured low/high range
-- the resulting event record stores pitch/int, absolute time/duration double, normalized velocity-like double, and metadata fields
-- downstream normalization uses profile bytes/flags and constants such as 0.74/0.76, 0.78/0.58, 1.08 and 1.35 for velocity-related shaping.
+- the same function then shapes onset, duration and velocity and writes the `0x30` event record(s); see **Event shaper `0x8e7290`** below.
+- correction: `0.74/0.76/0.78` are visible-style density presets (`+0x2c`, style-config layer) and `0.58` is the mode-2 pitch multiplier; none of them is used by duration/velocity shaping. `1.08` and `1.35` are gate caps (duration), not velocity constants.
 
 ### Random parameter shaper 0x8e9550
 This helper is now characterized at the algorithmic level:
@@ -105,6 +106,9 @@ This helper is now characterized at the algorithmic level:
 - obtains the random input from the same MT19937 primitive 0x8e47a0
 - maps the generated random value through normalized double constants around 1.0 and clamps the result back to a non-negative range
 - the helper therefore explains the binary evidence for Riffers non-uniform parameter randomization rather than simple uniform noise
+
+Refined 2026-12-03 (static + runtime): `0x8e9550(cfg, stepIndex, rng)` returns only the **onset** in beats:
+`t = step * cfg[+0x20]`; if `cfg[+0x50] > 0` (swing) and the step index is odd, `t += cfg[+0x20] * cfg[+0x50] * 0.5`; if `cfg[+0x54] > 0` (humanize), `t += U(-h, +h)` from `generate_canonical<double>` on MT19937; finally `t = max(t, 0)`. Its return is used solely as the onset base of event `+0x08`; it does not touch duration or velocity.
 
 Verified constants:
 - 0x9ea1e0 = double 0.5
@@ -219,20 +223,20 @@ The live Pulse capture is therefore **RUNTIME verified**, while the complete eig
 
 ### Event record and downstream ordering
 
-The per-step generator `0x8e6250` writes a fixed `0x30`-byte event record:
+The event shaper `0x8e7290` (not `0x8e6250`, corrected 2026-12-03) writes a fixed `0x30`-byte event record; `0x8e6250` only fills a `0x14`-byte step descriptor consumed by `0x8e7290`. Field sources are runtime-verified in **Event shaper `0x8e7290`** below:
 
 | Offset | Observed field |
 |---:|---|
 | `+0x00` | current pitch/value integer |
 | `+0x08` | double used as the event time/order key |
-| `+0x10` | secondary generated double; algebraically characterized below, semantic label still open |
+| `+0x10` | duration in beats (gate fraction × step length) |
 | `+0x18` | generated velocity integer; clamped to `1..127` before writing |
-| `+0x1c` | previous pitch, verified from the prior record `[record-0x30]` |
-| `+0x20` | generated metadata integer |
-| `+0x24` | byte flag |
-| `+0x25` | byte flag |
-| `+0x28` | current event context integer |
-| `+0x2c` | generated event index |
+| `+0x1c` | copy of config `+0x68` (corrected: **not** previous pitch; the `[record-0x30]` read at `0x8e4e82` takes `+0x00` of the last record as the next call's previous-pitch argument) |
+| `+0x20` | articulation code: 3 = repeat/ratchet, 2 = tie flag, else descriptor byte `+0xa` (0/1) |
+| `+0x24` | accent flag (descriptor `+0x08`) |
+| `+0x25` | tie flag (descriptor `+0x09`) |
+| `+0x28` | step index |
+| `+0x2c` | repeat index within the step, `0..repeats-1` (corrected: not a global event index) |
 
 The container advances by exactly `0x30` bytes per event. A later ordering consumer compares the `+0x08) doubles and uses `+0x2c) as the deterministic tie-breaker, so `+0x08) is verified as the event ordering/time key. The semantic label `onset` is still avoided because native MIDI parity has not yet been established.
 
@@ -244,9 +248,9 @@ The same generator path contains distinct parameter/lane inputs at the supplied 
 - `+0x4c`
 and a gate/enable byte at `+0x6d).
 
-The field `+0x44` is now **VERIFIED as the velocity/volume shaping lane input** for the generated event value: the `0x8e78xx` path reads `[r12+0x44]`, incorporates it into the randomized integer value, quantizes to an integer, clamps the result to `1..127`, and the event writer stores that exact integer in `event +0x18`. The remaining lane fields are still deliberately unassigned.
+The field `+0x44` is **VERIFIED as the accent-strength input** of velocity shaping (refined 2026-12-03): it scales the bar/beat accent `cfg[+0x64]` and the flagged-accent bonus `int(cfg[+0x44]*20)`, and (in `0x8e6250`) the accent-flag probability. The velocity base is `cfg[+0x5c]` and its random spread is `cfg[+0x60]`; see **Event shaper `0x8e7290`**. Note: the object called "secondary profile" here is the normalized generator config (`RDI` of `0x8e7290`, `RSI` of `0x8e6250`, the `RSP+0x60` copy in `0x8e4ae0`); the factory profile is a separate object (`RSP+0xf0`).
 
-The event field `+0x10` is now **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by profile `+0x48` (first float of the normalized 4-float block), then converted to double and multiplied by profile `+0x20`; additional mode/flag normalization uses fields from the supplied event-context object, after which the resulting double is written to `event +0x10`. The higher-level consumer at `0x8a8da7` rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. This closes the internal duration semantics; exact final MIDI note-off timing/parity is still a separate downstream question.
+The event field `+0x10` is now **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by config `+0x48`, then converted to double and multiplied by config `+0x20` (step length); the exact formula is given in **Event shaper `0x8e7290`**. The higher-level consumer (generator call at `0x8a8da7`, conversion at `0x8a8e99..0x8a8f38`) rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. This closes the internal duration semantics; exact final MIDI note-off timing/parity is still a separate downstream question.
 
 Immediately downstream, `0x8a98d0..0x8a9958` materializes a second compact event representation with a fixed `0x18`-byte stride. The verified layout is: `+0x00` DWORD, `+0x04` BYTE, `+0x05` BYTE flag `1`, `+0x08` DWORD, `+0x0c` DWORD, and `+0x10` QWORD. The surrounding vector stores begin/end/capacity at `+0/+0x8/+0x10`. These fields are intentionally not given semantic MIDI labels yet; this is a structural/data-flow fact only.
 
@@ -354,23 +358,96 @@ What is STILL OPEN:
 
 This section intentionally does not claim E2E MIDI parity: the fresh UI/GDB encode probe did not obtain a clean snd_midi_event_encode hit because the reference window was recreated during the probe. The static binary path is nevertheless independently verified.
 
+## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
+
+Closes the former open block "downstream duration/velocity shaping around `0x8e74xx..`". The whole range `0x8e7290..0x8e797d` is one function (eh_frame FDE); `0x8e74xx..0x8e79xx` is its second half.
+
+### Call site and arguments (STATIC VERIFIED)
+For every active step bit, `0x8e4ae0` calls `0x8e6250` then `0x8e7290` (`0x8e4e39` / `0x8e4e63`):
+
+| Arg | Value |
+|---|---|
+| `RDI` | normalized generator config (`RSP+0x60` copy, output of `0x8e4960`) — "cfg" |
+| `RSI` | factory profile from `0x8e5220` (`RSP+0xf0`) — "prof" |
+| `RDX` | `0x14`-byte step descriptor produced by `0x8e6250` — "desc" |
+| `ECX` | step index |
+| `R8D` | index of the next active step (`-1` if none) |
+| `R9D` | previous pitch = `+0x00` of the last emitted record |
+| stack 7 | output `std::vector` of `0x30` event records |
+| stack 8 | MT19937 state |
+
+Step descriptor written by `0x8e6250`: `+0x00` scale degree, `+0x04` octave, `+0x08` accent flag, `+0x09` tie flag, `+0x0a` second articulation flag (semantic name OPEN; feeds articulation code 1), `+0x0c` repeat count (default 1; 2 or 3 when the cfg `+0x6f`-gated repeat roll succeeds; forced to 1 when cfg `+0x58 == 6`), `+0x10` gate multiplier `(accent ? 1.08 : 1.0) + (tie or flag+0xa ? 0.35 : 0)`. Flags `+0x09/+0x0a` are only rolled when the next active step is adjacent (`step+1 == next`); otherwise they stay 0.
+
+### Behavioural model (RUNTIME VERIFIED)
+Float32 operations are single-precision as in the binary.
+
+**Duration** (`0x8e7557..0x8e7636`, written to `+0x10`), in beats:
+```
+x    = (prof[+0x0c] * 0.45 + 0.68) * cfg[+0x48] * desc[+0x10]
+cap  = 1.35 if (desc.tie or desc.flagA) else 1.0
+g    = min(cap, max(0.05, x))
+if (desc.tie or desc.flagA) and step+1 == next:  g = min(g, 1.08)
+dur  = g * cfg[+0x20]                       # cfg[+0x20] = step length in beats
+n    = max(1, desc[+0x0c])
+if desc[+0x0c] >= 2:  dur = min(0.82 * cfg[+0x20]/n, dur/n)
+```
+**Onset** (`+0x08`): `onset_k = k * cfg[+0x20]/n + 0x8e9550(cfg, step, rng)` for repeat `k = 0..n-1`.
+
+**Velocity** (`0x8e784d..0x8e792e`, written to `+0x18`), recomputed for every repeat:
+```
+v  = cfg[+0x5c]
+if cfg[+0x60] > 0:  v += uniform_int(-cfg[+0x60], +cfg[+0x60])     # 0x8e46b0, inclusive
+if step & 15 == 0:  v += int(cfg[+0x64] * cfg[+0x44])               # bar accent
+elif step & 3 == 0: v += int(cfg[+0x64] * cfg[+0x44] * 0.62)        # beat accent
+if desc.accent:     v += int(cfg[+0x44] * 20)                        # flagged accent
+v  = 1 if v < 2 else min(v, 127)                                     # truncation (cvttss2si), then clamp
+```
+**Other record fields**: `+0x00` pitch, `+0x1c = cfg[+0x68]`, `+0x20` articulation (3 repeat / 2 tie / desc `+0x0a`), `+0x24` accent flag, `+0x25` tie flag, `+0x28` step, `+0x2c` repeat index.
+
+Constants: `0.45@0x9ea0a8`, `0.68@0xa2cf24`, `0.05@0x9ea0b4`, `1.35@0xa5e678/0xa5d3f8`, `1.0@0xa5d3fc`, `1.08@0xa5e67c`, `0.82@0xa5d400` (double), `0.62@0xa2cee4`, `20.0@0xa28d90`. All are rip-relative globals with no style branch inside `0x8e7290`, so they are **style-independent** (STATIC VERIFIED); style/profile dependence enters only through cfg/prof field values and the cfg `+0x58 == 6` repeat suppression in `0x8e6250`.
+
+### What `0x8e9550` contributes
+Only the onset base (swing on odd steps via cfg `+0x50`, humanize ±cfg `+0x54`, clamp ≥ 0). It plays no part in duration or velocity (STATIC + RUNTIME VERIFIED: the model reproduces all onsets with swing 0.5 exactly, and humanize stays within ±0.04).
+
+### Native units (VERIFIED)
+- Time and duration are **beats** (quarter notes): live state RATE 1/16 gives `cfg[+0x20] = 0.25`. The consumer at `0x8a8e99..0x8a8f38` converts with `round(x * 100 * 4)` (1.5·2⁵² rounding trick at `0x9ea1b0`) into **400 ticks per beat / 100 ticks per 16th**, drops events whose start is not below `0xc80 = 3200` ticks (8 beats = 32 sixteenths), clamps length to `max(1, ·)` and `≤ 3200 - start`, clamps pitch to `0..127`, re-clamps velocity to `1..127`, and passes velocity to `0x89ed30` at step slot `start / 100`.
+- Velocity is an integer **MIDI velocity 1..127**; quantization is truncation of the float accent terms before the clamp.
+
+### Runtime evidence
+`probe_event_shaper.gdb.py` launches its own Riffer instance under GDB on a private Xvfb display. It breaks on `0x8e7290` entry, the `0x8e9550` return, the `0x8e46b0` return, the function exit, and the consumer calls `0x8a8f0e`/`0x8a8f38`, and can write one-variable overrides at entry (restored at exit). `riffer_event_shaper_model.py` replays a capture through the clean-room model.
+
+| Capture | Calls | Events | Consumer notes | Mismatches |
+|---|---:|---:|---:|---:|
+| `evidence/event_shaper_baseline.jsonl` (unmodified default state, 1 generation) | 17 | 17 | – | 0 |
+| `evidence/event_shaper_matrix.jsonl` (19-row matrix, `.rows`) | 192 | 232 | 228 | 0 |
+| `evidence/event_shaper_gate.jsonl` (gate-cap matrix, `.rows`) | 175 | 261 | 261 | 0 |
+
+The matrix varies one input per row: cfg `+0x44` 0/1, `+0x48` 0.2/2.5/1.4, `+0x5c` 120/−10, `+0x60` 0, `+0x64` 60, `+0x50` 0.5, `+0x54` 0.04, `+0x20` 0.5; prof `+0x0c` 1.0; desc accent/tie/flag `+0x0a`/repeats 2,3/tie+repeats. Across several generations the jitter differs per run (different RNG state), while the deterministic part matches every time. The four matrix events that were not passed to the consumer are exactly those with start ≥ 3200 ticks (the `cfg+0x20 = 0.5` row). A mutation test confirms that changing any of the nine shaping constants breaks conformance on these captures, so each constant is discriminated by evidence.
+
+Default live state observed: `cfg+0x20 = 0.25`, `+0x44 = +0x48 = 0.72`, `+0x5c = 96`, `+0x60 = 8`, `+0x64 = 14`, `+0x68 = 1`, swing/humanize 0, `prof+0x0c = 0.6` → base duration 0.171 beats (0.1847 when accented), velocity range 88..116.
+
+### Confidence
+- VERIFIED: the formulas above, record field sources, units/tick conversion, the style-independence of the constants, and the role of `0x8e9550`.
+- INFERRED: the names "accent" (`desc+0x08`, `cfg+0x44`) and "tie" (`desc+0x09`) are interpretations of the measured behaviour (velocity bonus and longer gate respectively); "repeat/ratchet" for `desc+0x0c` matches the observed sub-step subdivision.
+- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; the UI controls behind the cfg fields; and final ALSA byte-level parity (MIDI drag-and-drop/export is locked in the unlicensed build, so no native export comparison was possible).
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
-3. Full downstream duration/velocity shaping around `0x8e74xx..`, including the remaining profile bytes/flags and helper `0x8e9550`.
+3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. Remaining sub-items: the probability formulas that set step-descriptor flags in `0x8e6250` (accent/tie/byte `+0xa`/repeats) are only statically characterized, and the UI names of config `+0x28/+0x44/+0x48/+0x5c/+0x60/+0x64/+0x68` are not yet tied to visible controls.
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
 
 Closed in this pass:
-- `+0x44` is the velocity/volume shaping input for generated events; its path clamps the resulting event value to `1..127` and writes it to `event +0x18`.
+- `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
-- `0x8e7290` has four verified mode branches with multipliers `0.28/0.62/0.58/0.52`.
+- `0x8e7290` has four verified mode branches with multipliers `0.28/0.52/0.58/0.62` for modes 0/1/2/3 (corrected order).
 - event `+0x10` is an internal note-length/duration parameter: `0x8a8da7` rescales it and passes it with the event start to `0x89d2c0`; final MIDI note-off timing remains a separate parity question.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
 - Neon Drive and Rubycon Loop share `0x8a800a` but use an explicit ID split with selector values `0.35` and `0.25` respectively.
 - the visible Hybrid card was captured in the live UI as mapper input `"Hybrid"` and the mapper returned ID `5` in a dedicated GDB finish probe.
-- the event record is fixed-size `0x30) bytes; `+0x1c) is previous pitch, `+0x2c) is event index, and `+0x08) is the ordering/time key.
+- the event record is fixed-size `0x30` bytes and `+0x08` is the ordering/time key; corrected 2026-12-03: `+0x1c` is config `+0x68` and `+0x2c` is the per-step repeat index.
 
 ## Runtime verification — 2026-12-03
 
@@ -386,7 +463,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **37/37** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **49/49** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
