@@ -376,5 +376,202 @@ class RifferDeepRETests(unittest.TestCase):
             self.assertIn(f"[r14 + {offset}]", asm)
 
 
+EVIDENCE = Path(__file__).resolve().parent / "evidence"
+
+
+def f32_at(raw: bytes, address: int) -> float:
+    return struct.unpack_from("<f", raw, address)[0]
+
+
+def f64_at(raw: bytes, address: int) -> float:
+    return struct.unpack_from("<d", raw, address)[0]
+
+
+class EventShaperTests(unittest.TestCase):
+    """Downstream duration/velocity shaping in 0x8e7290 (incl. 0x8e74xx..0x8e79xx).
+
+    Static facts are checked against the reference ELF; behaviour is checked by
+    replaying live GDB captures (evidence/*.jsonl) through the clean-room model
+    riffer_event_shaper_model.py and by hand-computed model cases.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    # --- static structure -------------------------------------------------
+
+    def test_mode_jump_table_resolves_mode_to_multiplier(self) -> None:
+        # Decode table 0xa5e6a4 and the constant each target multiplies by.
+        expected = {0: 0.28, 1: 0.52, 2: 0.58, 3: 0.62}
+        for mode, value in expected.items():
+            target = 0xA5E6A4 + struct.unpack_from("<i", self.raw, 0xA5E6A4 + 4 * mode)[0]
+            asm = disasm(target, target + 0xC).lower()
+            const = int(asm.split("# 0x")[1].split()[0], 16)
+            self.assertAlmostEqual(f64_at(self.raw, const), value, places=12, msg=f"mode {mode}")
+
+    def test_event_record_is_written_by_0x8e7290_not_0x8e6250(self) -> None:
+        shaper = disasm(0x8E7290, 0x8E797D).lower()
+        step_desc = disasm(0x8E6250, 0x8E728E).lower()
+        for field in ("0x18", "0x1c", "0x20", "0x28", "0x2c"):
+            self.assertIn(f"[rbx + {field}]", shaper)
+        # 0x8e6250 only fills the 0x14-byte step descriptor (+0x00..+0x10).
+        self.assertNotIn("[rbx + 0x2c]", step_desc)
+        self.assertIn("dword ptr [rbx + 0xc]", step_desc)
+        self.assertIn("movss\tdword ptr [rbx + 0x10], xmm0", step_desc)
+        caller = disasm(0x8E4E36, 0x8E4E8A).lower()
+        self.assertIn("8e6250", caller)
+        self.assertIn("8e7290", caller)
+        # the next call's previous pitch is event +0x00 of the last record
+        self.assertIn("mov\tebx, dword ptr [rax - 0x30]", caller)
+        self.assertIn("mov\tr9d, ebx", caller)
+
+    def test_record_plus_1c_is_config_68_and_plus_2c_is_repeat_index(self) -> None:
+        asm = disasm(0x8E7920, 0x8E7962).lower()
+        self.assertIn("mov\tr9d, dword ptr [r12 + 0x68]", asm)
+        self.assertIn("mov\tr10d, 0x3", asm)  # repeats > 1
+        self.assertIn("mov\tr10d, 0x2", asm)  # tie flag
+        self.assertIn("movzx\tr10d, byte ptr [r14 + 0xa]", asm)
+        loop = disasm(0x8E762D, 0x8E76A4).lower()
+        self.assertIn("xor\tr13d, r13d", loop)  # repeat counter starts at 0 per step
+        self.assertIn("mov\tdword ptr [rbx + 0x2c], r13d", loop)
+        self.assertIn("cmp\tr13d, dword ptr [rsp + 0x34]", loop)
+
+    def test_shaper_constants(self) -> None:
+        f32s = {0x9EA0A8: 0.45, 0xA2CF24: 0.68, 0x9EA0B4: 0.05, 0xA5E678: 1.35,
+                0xA5D3F8: 1.35, 0xA5D3FC: 1.0, 0xA5E67C: 1.08, 0xA2CEE4: 0.62,
+                0xA28D90: 20.0}
+        for address, value in f32s.items():
+            self.assertAlmostEqual(f32_at(self.raw, address), value, places=6, msg=hex(address))
+        self.assertAlmostEqual(f64_at(self.raw, 0xA5D400), 0.82, places=12)
+        asm = disasm(0x8E7550, 0x8E7640).lower()
+        for token in ("0x9ea0a8", "0xa2cf24", "[r12 + 0x48]", "[r14 + 0x10]", "0xa5d3f8",
+                      "0xa5e678", "0x9ea0b4", "0xa5e67c", "[r12 + 0x20]", "0xa5d400"):
+            self.assertIn(token, asm)
+        vel = disasm(0x8E784D, 0x8E792E).lower()
+        for token in ("[r12 + 0x5c]", "[r12 + 0x60]", "8e46b0", "test\tbpl, 0xf",
+                      "test\tbpl, 0x3", "[r12 + 0x64]", "0xa2cee4", "byte ptr [r14 + 0x8]",
+                      "0xa28d90"):
+            self.assertIn(token, vel)
+
+    def test_0x8e9550_only_produces_onset_with_odd_step_swing_and_humanize(self) -> None:
+        asm = disasm(0x8E9550, 0x8E9756).lower()
+        for token in ("[rdi + 0x20]", "[rdi + 0x50]", "[rdi + 0x54]", "and\tesi, 0x80000001",
+                      "0x9ea1e0", "8e47a0", "maxsd\txmm0, xmm1"):
+            self.assertIn(token, asm)
+        self.assertAlmostEqual(f64_at(self.raw, 0x9EA1E0), 0.5, places=12)
+        call = disasm(0x8E753A, 0x8E7557).lower()
+        self.assertIn("8e9550", call)
+        self.assertIn("movsd\tqword ptr [rsp + 0x58], xmm0", call)
+        loop = disasm(0x8E7650, 0x8E7672).lower()
+        self.assertIn("addsd\txmm0, qword ptr [rsp + 0x58]", loop)  # onset base only
+
+    def test_uniform_int_helper_is_inclusive_range(self) -> None:
+        asm = disasm(0x8E46B0, 0x8E4796).lower()
+        self.assertIn("lea\tr12d, [r15 + 0x1]", asm)  # range = hi - lo + 1
+        self.assertIn("8e47a0", asm)
+        self.assertIn("add\teax, dword ptr [rcx]", asm)  # + lo
+        setup = disasm(0x8E7859, 0x8E7880).lower()
+        self.assertIn("neg\tecx", setup)  # {-v, +v}
+
+    def test_consumer_tick_conversion_constants(self) -> None:
+        self.assertEqual(f64_at(self.raw, 0xA0E6D8), 100.0)
+        self.assertEqual(f64_at(self.raw, 0xA41A48), 4.0)
+        self.assertEqual(f64_at(self.raw, 0x9EA1B0), 6755399441055744.0)  # 1.5*2^52 round
+        asm = disasm(0x8A8E99, 0x8A8F3D).lower()
+        for token in ("cmp\tebx, 0xc7f", "mov\tedx, 0xc80", "cmp\teax, 0x2",
+                      "imul\tebx, eax, 0x147b", "cmp\tebp, 0x7f", "0x89d2c0", "0x89ed30"):
+            self.assertIn(token, asm)
+
+    # --- clean-room model, hand-computed cases ---------------------------
+
+    def _model(self):
+        import riffer_event_shaper_model as m
+        return m
+
+    def _cfg(self, **kw):
+        m = self._model()
+        base = dict(step_len=0.25, swing=0.0, humanize=0.0, accent=0.72, length=0.72,
+                    vel_base=96, vel_rand=8, vel_beat=14, meta=1)
+        base.update(kw)
+        return m.Cfg(**base)
+
+    def _desc(self, **kw):
+        m = self._model()
+        base = dict(degree=0, octave=0, accent=0, tie=0, slide=0, repeats=1, gate_mul=1.0)
+        base.update(kw)
+        return m.Desc(**base)
+
+    def test_model_velocity_cases(self) -> None:
+        m = self._model()
+        cfg, d = self._cfg(), self._desc()
+        self.assertEqual(m.velocity(cfg, d, 0, -7), 96 - 7 + 10)        # bar: int(14*0.72)
+        self.assertEqual(m.velocity(cfg, d, 4, 0), 96 + 6)              # beat: int(10.08*0.62)
+        self.assertEqual(m.velocity(cfg, d, 2, 3), 99)                  # offbeat: no accent
+        self.assertEqual(m.velocity(cfg, self._desc(accent=1), 2, 0), 96 + 14)  # int(0.72*20)
+        self.assertEqual(m.velocity(self._cfg(vel_base=125), d, 0, 8), 127)
+        self.assertEqual(m.velocity(self._cfg(vel_base=-10), d, 2, -8), 1)
+        self.assertEqual(m.velocity(self._cfg(vel_rand=0), d, 2, 99), 96)  # jitter unused
+
+    def test_model_duration_cases(self) -> None:
+        m = self._model()
+        cfg = self._cfg()
+        # (0.6*0.45 + 0.68) * 0.72 = 0.684 of a 0.25-beat step
+        self.assertAlmostEqual(m.duration(cfg, 0.6, self._desc(), 0, 2), 0.171, places=6)
+        self.assertAlmostEqual(m.duration(cfg, 0.6, self._desc(accent=1, gate_mul=1.08), 0, 2),
+                               0.684 * 1.08 * 0.25, places=6)
+        self.assertAlmostEqual(m.duration(self._cfg(length=2.5), 0.6, self._desc(), 0, 1), 0.25)
+        self.assertAlmostEqual(m.duration(self._cfg(length=0.01), 0.6, self._desc(), 0, 1), 0.0125)
+        long = self._desc(tie=1, gate_mul=1.43)
+        self.assertAlmostEqual(m.duration(self._cfg(length=1.4), 0.6, long, 0, 1), 1.08 * 0.25, places=6)
+        self.assertAlmostEqual(m.duration(self._cfg(length=1.4), 0.6, long, 0, 3), 1.35 * 0.25, places=6)
+        rat = self._desc(repeats=2)
+        self.assertAlmostEqual(m.duration(cfg, 0.6, rat, 0, 2), 0.171 / 2, places=6)
+        self.assertAlmostEqual(m.duration(self._cfg(length=2.5), 0.6, rat, 0, 2), 0.82 * 0.125, places=9)
+        self.assertEqual(m.articulation(rat), 3)
+        self.assertEqual(m.articulation(self._desc(tie=1)), 2)
+        self.assertEqual(m.articulation(self._desc(slide=1)), 1)
+
+    def test_model_onset_swing(self) -> None:
+        m = self._model()
+        self.assertEqual(m.onset_deterministic(self._cfg(swing=0.5), 2), 0.5)
+        self.assertAlmostEqual(m.onset_deterministic(self._cfg(swing=0.5), 3), 0.75 + 0.0625)
+
+    # --- runtime conformance ---------------------------------------------
+
+    def _replay(self, name: str) -> int:
+        import contextlib
+        import io
+        path = EVIDENCE / name
+        if not path.is_file():
+            self.skipTest(f"missing capture {path}")
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self._model().check(str(path))
+
+    def test_live_captures_match_model_exactly(self) -> None:
+        for name in ("event_shaper_baseline.jsonl", "event_shaper_matrix.jsonl",
+                     "event_shaper_gate.jsonl"):
+            self.assertEqual(self._replay(name), 0, name)
+
+    def test_live_captures_discriminate_every_shaping_constant(self) -> None:
+        # Mutating any constant must break conformance, otherwise the
+        # evidence would not actually prove that constant's role.
+        m = self._model()
+        mutations = {"K_DUR_SCALE": 0.5, "K_DUR_BASE": 0.7, "K_GATE_FLOOR": 0.2,
+                     "K_GATE_LONG": 1.2, "K_GATE_NORMAL": 0.9, "K_GATE_ADJ": 1.35,
+                     "K_RATCHET_GATE": 0.5, "K_BEAT_ACCENT": 0.5, "K_ACCENT_VEL": 10.0}
+        for name, value in mutations.items():
+            old = getattr(m, name)
+            setattr(m, name, value if isinstance(old, float) and not isinstance(old, m.f32) else m.f32(value))
+            try:
+                broken = any(self._replay(f) for f in ("event_shaper_matrix.jsonl",
+                                                       "event_shaper_gate.jsonl"))
+            finally:
+                setattr(m, name, old)
+            self.assertTrue(broken, f"{name} not discriminated by captures")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
