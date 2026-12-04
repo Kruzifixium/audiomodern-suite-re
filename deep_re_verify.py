@@ -1078,5 +1078,66 @@ class StyleEngineTests(unittest.TestCase):
                 setattr(mod, name, old)
 
 
+class HookTests(unittest.TestCase):
+    """Hook style: bank selection 0x8c74e0, renderer 0x8c77d0, pitch helper 0x8ca610."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _replay(self) -> int:
+        import contextlib, io
+        import riffer_hook_model as m
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(EVIDENCE / "hook_renderer.jsonl"))
+
+    def test_bank_selection_and_render_calls(self) -> None:
+        asm = disasm(0x8C74E0, 0x8C7560).lower()
+        self.assertIn("0xa2b0b4", asm)          # density 0.35
+        self.assertIn("0xa2ce5c", asm)          # density 0.72
+        self.assertAlmostEqual(f32_at(self.raw, 0xA2B0B4), 0.35, places=6)
+        self.assertAlmostEqual(f32_at(self.raw, 0xA2CE5C), 0.72, places=6)
+        calls = disasm(0x8AA265, 0x8AA29B).lower()
+        self.assertEqual(calls.count("call\t0x8c77d0"), 2)
+        self.assertIn("ecx, 0x10", calls)       # bar 2 offset 16
+        self.assertIn("0x11", calls)            # only when the loop is longer than 16 steps
+
+    def test_renderer_constants(self) -> None:
+        d = {0xA5D408: 0.55, 0xA41A68: 0.7, 0xA41B20: 0.2, 0xA2AEA8: 0.35, 0xA41AE8: 0.15,
+             0xA5D410: 0.16, 0xA5D418: 0.14, 0xA5D420: 0.66, 0xA5D3D8: 0.62, 0xA33400: 12.0,
+             0xA5D438: 0.06, 0xA5D440: 0.04, 0xA5D428: 0.08, 0xA5D430: 0.05}
+        for a, v in d.items():
+            self.assertEqual(f64_at(self.raw, a), v, hex(a))
+        for a, v in {0xA30500: 0.06, 0xA314E4: 0.16, 0xA2B224: 0.98, 0x9EA0B4: 0.05}.items():
+            self.assertAlmostEqual(f32_at(self.raw, a), v, places=6, msg=hex(a))
+        for a, s in {0xA58ACC: b"Lead\0", 0xA5E725: b"Normal\0", 0xA5E752: b"Ratchet\0",
+                     0xA5E772: b"GhostMute\0"}.items():
+            self.assertEqual(self.raw[a:a + len(s)], s)
+        asm = disasm(0x8CA610, 0x8CA800).lower()
+        self.assertIn("call\t0x1a9aa0", asm)    # round()
+
+    def test_live_hook_matches_model(self) -> None:
+        self.assertEqual(self._replay(), 0)
+
+    def test_hook_captures_discriminate_model(self) -> None:
+        import riffer_hook_model as m
+        orig_pitch = m.pitch
+        mutations = {
+            "pitch": lambda st, cand, rel, idx, od: orig_pitch(st, cand, rel, idx, 0),
+            "side_draws": lambda st, g: None,
+            "rint": lambda x: int(x),
+            "preamble": lambda root, cand: ([], [0, 0, 0, 0]),
+        }
+        for name, value in mutations.items():
+            old = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay(), 0, f"{name} not discriminated")
+            finally:
+                setattr(m, name, old)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
