@@ -1302,5 +1302,87 @@ class LeadArpsTests(unittest.TestCase):
         self.assertEqual(m.MODE8_SUB, old)
 
 
+class BassHooksEngineTests(unittest.TestCase):
+    """Bass Hooks engine 0x984150 (SplitMix64; patterns from riffer_bass_hooks_pattern)."""
+
+    FILES = ("bass_engine_calls.jsonl", "bass_engine_overrides.jsonl")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _replay(self) -> tuple[int, str]:
+        import contextlib, io
+        import riffer_bass_hooks_model as m
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = m.check(*(str(EVIDENCE / f) for f in self.FILES))
+        return rc, buf.getvalue()
+
+    def test_constants_in_binary(self) -> None:
+        import riffer_bass_hooks_model as m
+        self.assertEqual(struct.unpack_from("<2d", self.raw, 0xA63390), (m.WEIGHT[True], m.WEIGHT[False]))
+        self.assertEqual(struct.unpack_from("<8i", self.raw, 0xA6469C), m.LEAP_TABLE)
+        self.assertEqual(struct.unpack_from("<2i", self.raw, 0xA633A0), (127, 16))
+        self.assertEqual(f64_at(self.raw, 0x9EA1E0), 0.5)          # odd-bar empty default onset
+        for a, v in {0xA633F0: 0.72, 0xA2AEB0: 0.45, 0xA5C3C0: 0.18, 0x9EA2A8: 0.75, 0xA633F8: 0.249999999,
+                     0xA63400: 0.48, 0xA63408: 0.65, 0xA63410: -0.22, 0xA5D400: 0.82, 0xA41A68: 0.7,
+                     0xA633E0: 0.3, 0xA2AEA8: 0.35, 0xA1FBB8: 5.0, 0xA24DF8: 20.0, 0xA0E698: 0.8}.items():
+            self.assertEqual(f64_at(self.raw, a), v, hex(a))
+        for a, v in {0xA2CE5C: 0.72, 0x9EA0AC: 0.55, 0xA3890C: -0.7, 0xA2CEF4: 0.65, 0xA2B0B4: 0.35}.items():
+            self.assertAlmostEqual(f32_at(self.raw, a), v, places=6, msg=hex(a))
+        asm = disasm(0x987F2E, 0x987FE0).lower()
+        self.assertIn("0x3c6ef372fe94f82a", asm)       # leap pick peeks S + 2*GAMMA ...
+        self.assertIn("987fdb: 48 89 f0", asm)         # ... and keeps it: rax = rsi ...
+        self.assertIn("mov\tqword ptr [rsp], rax", disasm(0x9880F2, 0x9880F6).lower())  # ... stored
+
+    def test_profiles_match_live_tables(self) -> None:
+        import json
+        import riffer_bass_hooks_model as m
+        tables = next(json.loads(l) for l in open(EVIDENCE / "bass_engine_overrides.jsonl")
+                      if '"bass_tables"' in l)
+        for row in tables["profiles"]:
+            head = bytes.fromhex(row["head"])
+            ints = lambda h: struct.unpack("<%di" % (len(h) // 8), bytes.fromhex(h))
+            live = struct.unpack_from("<4d", head) + (head[0x20], ints(row["v28"]), ints(row["v40"]))
+            want = m.PROFILES[row["i"] + 1] if row["i"] < 13 else m.FALLBACK_PROFILE
+            self.assertEqual(live, want, row["i"])
+        from riffer_bass_hooks_pattern import SCALE_SETS
+        for i, h in enumerate(tables["scales"][1:], 1):
+            self.assertEqual(tuple(struct.unpack("<%di" % (len(h) // 8), bytes.fromhex(h))), tuple(SCALE_SETS[i]))
+
+    def test_live_bass_engine_end_to_end(self) -> None:
+        rc, outp = self._replay()
+        self.assertEqual(rc, 0, outp)
+        self.assertIn("end_to_end=99/99", outp)
+        self.assertIn("bar_lists=322/322", outp)
+        self.assertIn("rng_end=99/99", outp)
+
+    def test_bass_engine_discriminates(self) -> None:
+        import riffer_bass_hooks_model as m
+        orig_derive, orig_merge = m.derive, m.odd_merge
+
+        def derive_e68(q, cfg):
+            d = orig_derive(q, cfg)
+            d.e68 = q.dens * 0.18 + q.e98[0] * 0.72 + 0.46
+            return d
+        mutations = {
+            "LEAP_TABLE": tuple(reversed(m.LEAP_TABLE)),
+            "WEIGHT": {True: 1.0, False: 5.0},
+            "derive": derive_e68,
+            "odd_merge": lambda A, B, p, rng: orig_merge(B, A, p, rng),
+            "PROFILES": {k: v[:1] + (v[1] + 0.2,) + v[2:] for k, v in m.PROFILES.items()},
+        }
+        for name, value in mutations.items():
+            saved = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay()[0], 0, name)
+            finally:
+                setattr(m, name, saved)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
