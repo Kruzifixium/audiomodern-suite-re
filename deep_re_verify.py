@@ -989,5 +989,94 @@ class SwingFillTests(unittest.TestCase):
                 setattr(m, name, old)
 
 
+class StyleEngineTests(unittest.TestCase):
+    """Per-style algorithm routing in 0x8a8410 and the Neon Drive / Rubycon Loop engines."""
+
+    ENGINES = EVIDENCE / "neon_rubycon_engines.jsonl"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _jt(self, table: int, index: int) -> int:
+        return table + struct.unpack_from("<i", self.raw, table + 4 * index)[0]
+
+    def _replay(self, module: str) -> int:
+        import contextlib, importlib, io
+        m = importlib.import_module(module)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(self.ENGINES))
+
+    def test_algorithm_dispatch_targets(self) -> None:
+        self.assertEqual([self._jt(0xA5D4AC, i) for i in range(8)],
+                         [0x8A8C64, 0x8A9973, 0x8A96B4, 0x8A96BB, 0x8A912E, 0x8A9C00, 0x8A9C19, 0x8A96DF])
+        self.assertIn("call\t0x8c74e0", disasm(0x8A9973, 0x8A99AA).lower())       # Hook
+        self.assertIn("call\t0x8be220", disasm(0x8A9C00, 0x8A9C14).lower())       # Guitar (and dead id 5)
+        self.assertIn("call\t0x8c2fb0", disasm(0x8A96BB, 0x8A96DA).lower())       # Lead Arps
+        self.assertIn("call\t0x9e1d10", disasm(0x8A88D6, 0x8A88EB).lower())       # Neon Drive engine
+        self.assertIn("call\t0x9e4220", disasm(0x8A88FF, 0x8A8914).lower())       # Rubycon Loop engine
+        # mapper id 5 ("Bass") is replaced by a random id from {0,1,2,3,4,6,7}
+        self.assertIn("0xa5d5d0", disasm(0x8A849A, 0x8A84D5).lower())
+        self.assertEqual(struct.unpack_from("<7i", self.raw, 0xA5D5D0), (0, 1, 2, 3, 4, 6, 7))
+        # Neon/Rubycon pitch classes default to the major scale unless the track flag +0x8d8 is set
+        self.assertEqual(struct.unpack_from("<7i", self.raw, 0xA5D604), (0, 2, 4, 5, 7, 9, 11))
+
+    def test_live_routing_per_style(self) -> None:
+        import json
+        want = {"Pulse": (0, ["step_sequencer"]), "Hook": (1, ["f8c74e0", "f8c74e0"]),
+                "Guitar": (2, ["f8be220"]), "Lead Arps": (3, ["f8c2fb0"]), "Bass Hooks": (4, []),
+                "Neon Drive": (6, []), "Rubycon Loop": (7, [])}
+        seen = set()
+        for line in open(EVIDENCE / "style_algorithms_instant.jsonl"):
+            r = json.loads(line)
+            self.assertEqual((r["case"], r["algos"]), want[r["style"]], r["style"])
+            self.assertEqual(r["mapped"], r["case"])
+            seen.add(r["style"])
+        self.assertEqual(seen, set(want))
+
+    def test_engine_hash_and_units(self) -> None:
+        for start, stop in ((0x9E0720, 0x9E1C00), (0x9E2880, 0x9E4110)):
+            asm = disasm(start, stop).lower()
+            for token in ("0x7feb352d", "0x846ca68b", "0x4d4f5446"):
+                self.assertIn(token, asm, hex(start))
+        neon = disasm(0x9E0720, 0x9E1C00).lower()
+        for salt in ("0x5354594c", "0x47415445", "0x564f4943", "0x50484153", "0x9e3779b9"):
+            self.assertIn(salt, neon)
+        self.assertIn("0x564f4944", disasm(0x9E2880, 0x9E4110).lower())
+        self.assertEqual((f64_at(self.raw, 0xA5F5F0), f64_at(self.raw, 0xA6F768), f64_at(self.raw, 0xA6C420)),
+                         (960.0, 400.0, 240.0))
+        self.assertEqual(f64_at(self.raw, 0xA24DE8), 2.0 ** -32)
+        self.assertEqual(struct.unpack_from("<7i", self.raw, 0xA6F528), (0, 2, 3, 5, 7, 8, 10))
+        self.assertEqual(f64_at(self.raw, 0xA6F830), 0.625)
+        import riffer_neon_drive_model as m
+        self.assertEqual(m.hash32(0), 0)
+
+    def test_live_neon_drive_matches_model(self) -> None:
+        self.assertEqual(self._replay("riffer_neon_drive_model"), 0)
+
+    def test_live_rubycon_loop_matches_model(self) -> None:
+        self.assertEqual(self._replay("riffer_rubycon_model"), 0)
+
+    def test_engine_captures_discriminate_models(self) -> None:
+        import riffer_neon_drive_model as n
+        import riffer_rubycon_model as r
+        mutations = [
+            (n, "P_GATE2", 0.25), (n, "P_OCTAVE", 0.35), (n, "GATE_FIXED", 0.3),
+            (n, "GOLDEN", 0x9E3779B1),
+            (n, "lround", lambda x: int(x)), (n, "to_ticks", lambda ev: []),
+            (r, "STACCATO_GATE", 0.3), (r, "SLOT_SALT", 0x564F4944), (r, "to_ticks", lambda ev: []),
+            (r, "nearest", lambda cand, t: cand[0]),
+        ]
+        for mod, name, value in mutations:
+            old = getattr(mod, name)
+            setattr(mod, name, value)
+            try:
+                self.assertNotEqual(self._replay(mod.__name__), 0, f"{mod.__name__}.{name} not discriminated")
+            finally:
+                setattr(mod, name, old)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
