@@ -944,10 +944,30 @@ The 10 canonical runtime captures in `evidence/bass_hooks_calls.jsonl` show that
 - `riffer_bass_hooks_pattern.py` — deterministic RNG/pattern/scale model
 - `test_bass_hooks_pattern.py` — 14 independent tests, all green
 
+### Bass Hooks post-pattern stage `0x985450..0x9857b0` — static control-flow verified (2026-12-04)
+
+A deeper pass through the dedicated Bass Hooks engine now closes an important part of the previously open `filter + mutate + add` block, but **not** its final probabilistic semantics. The binary shows the following concrete pipeline after the pattern-string parser:
+
+1. The selected pattern records are converted into normalized 16-byte entries and copied into a working vector.
+2. The working vector is traversed against another ordered onset vector. For each source onset, the engine searches the nearest candidate using absolute onset distance. The comparison threshold at `0xa5d3c0` is exactly `1e-9`, so this stage is effectively an exact-onset association/deduplication pass at floating-point tolerance.
+3. When the working vector has multiple entries, the engine performs stable in-place removal with `memmove(..., -0x10)` semantics: one 16-byte entry is removed while preserving the remaining order.
+4. The same dedicated SplitMix64 state continues through this stage. At `0x9856f1` and `0x985a20` the engine advances the state by `GAMMA` and applies the standard finalizer before comparing the resulting unit draw against a stored threshold.
+5. A successful stochastic branch copies the source entry metadata (`+0x08/+0x0c`) into the selected working entry; the neighboring branch removes an entry. This proves that the stage is not merely deterministic pattern parsing: it conditionally mutates/removes generated entries.
+
+The exact meaning of the probability thresholds and the conditions selecting the competing branches are still **OPEN**. In particular, we do not yet claim that the observed removal probability is simply a function of `style +0x20`; the engine has already derived several clamped floating-point controls from the style/request before entering this loop.
+
+**New evidence:**
+- `objdump` of the installed Riffer 4.1.0 binary, `0x984150..0x985b35`
+- `0xa5d3c0 = 1e-9` exact floating-point constant
+- repeated SplitMix64 finalizer at `0x9856f1` / `0x985a20`
+- `memmove` removal path at `0x985776`
+
+**Confidence:** VERIFIED structurally from the binary; runtime bit-exact parity of this sub-stage remains OPEN.
+
 ### Confidence
 - VERIFIED: routing, dedicated SplitMix64 RNG, density/profile selection, 52-record pattern bank, pattern parser including `Y`, 67 scale vectors, base pitch-pool construction, and the 72→56-byte engine event contract.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the post-pattern filter/mutation/add stage, complete per-note pitch mutation, all tag-table semantics, branch-forced variation cases, and final wrapper parity.
+- OPEN: exact probabilistic semantics inside the post-pattern mutation/removal stage, complete per-note pitch mutation, all tag-table semantics, branch-forced variation cases, and final wrapper parity.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
