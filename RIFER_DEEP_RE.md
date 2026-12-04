@@ -528,7 +528,7 @@ Evidence: `evidence/ui_config_instant.jsonl` (38 Pulse generations).
 - VERIFIED: the field sources above, that only Pulse uses the StepSequencer, and that the UI swing knob does not feed `cfg+0x50`.
 - INFERRED: that the "1 ↔ N" loop control in EDIT is the source of `+0x74d/+0x74e` (observed for the selected riff); the label "density" for `+0x28`.
 - VERIFIED (2026-12-04): the UI swing and FILL are applied outside this generator. See **UI SWING and FILL**.
-- OPEN: what the remaining style handlers write for the non-StepSequencer algorithms.
+- OPEN: what the remaining style handlers write for the non-StepSequencer algorithms. Neon Drive and Rubycon Loop are closed (see **Style algorithms**).
 
 ## UI SWING and FILL — 2026-12-04
 
@@ -606,6 +606,97 @@ The replay fails if the swing base, the mapper, the length table, the velocity o
 - INFERRED: the audible effect of swing (odd steps start late) follows from the mapper. MIDI output timing was not captured. The UI twin `0x8f4550` did not fire during the captures; its math is identical by static reading.
 - OPEN: the root fallback `0x8daa60` (not hit in the captures).
 
+## Style algorithms — 2026-12-04
+
+Question: what does each visible style run, and which of those algorithms can be reproduced exactly?
+
+### Routing in `0x8a8410` (STATIC VERIFIED, RUNTIME CONFIRMED)
+`0x8a8410` seeds an MT19937 from the style seed (`style +0x70`) and maps the style name through `0x8a7b20`. It then jumps through `0xa5d4ac`.
+
+| Id | Style | Case | Algorithm |
+|---|---|---|---|
+| 0 | Pulse | `0x8a8c64` | StepSequencer `0x8e4ae0` (see the sections above) |
+| 1 | Hook | `0x8a9973` | two `0x8c74e0` pattern objects, then built in place |
+| 2 | Guitar | `0x8a96b4` | `0x8be220(track, style, 0)` |
+| 3 | Lead Arps | `0x8a96bb` | `0x8c2fb0(track, style, mt, scale)` |
+| 4 | Bass Hooks | `0x8a912e` | built in place |
+| 5 | Bass | — | first remapped to a random id from `0xa5d5d0 = {0,1,2,3,4,6,7}`. So case `0x8a9c00` (`0x8be220(…, 1)`) is unreachable from this path (INFERRED) |
+| 6 | Neon Drive | `0x8a9c19` | engine `0x9e1d10` → core `0x9e0720` |
+| 7 | Rubycon Loop | `0x8a96df` | engine `0x9e4220` → core `0x9e2880` |
+
+Runtime check ([`probe_style_algos.gdb.py`](probe_style_algos.gdb.py), `evidence/style_algorithms_instant.jsonl`): 78 tracks from 12 INSTANT presses. Every style hit exactly its case and algorithm. INSTANT never draws "Bass".
+
+Output profile of the committed note lists, before the fill pass:
+
+| Style | Notes per track | Tags | Typical lengths (ticks) |
+|---|---|---|---|
+| Pulse | 15–19 | Normal | 68 / 74 |
+| Hook | 11–15 | Lead, Normal | 78 / 156 |
+| Lead Arps | 14–17 | Lead, Ratchet, Slide | 78 / 156 / 234 |
+| Guitar | 15–20 | Open, Lead, PalmMute, AccentPalm, Slide | 78 / 156 |
+| Bass Hooks | 6–25 | Normal, Tie, Slide | 50, plus long ties |
+| Neon Drive | 16–32 | Normal or Staccato (whole riff) | 25–95 |
+| Rubycon Loop | 22–32 | Normal or Staccato (whole riff) | 25–125 |
+
+All notes fall inside the note range except for Neon Drive and Rubycon Loop, which can snap outside it.
+
+### Neon Drive and Rubycon Loop engines (RUNTIME VERIFIED, bit-exact)
+Both are self-contained engines that work in 960 PPQ. They take a request from `0x8a8410`:
+- seed: `style +0x70`
+- key: track `+0x8a9`
+- pitch classes: the major scale `0xa5d604`, or the active scale's pitch classes when track `+0x8d8` is set
+- range: `style +0x10/+0x14`
+- channel: `style +0x64`
+- variation: `style +0x30` (0.35 for Neon Drive, 0.25 for Rubycon Loop)
+
+The wrapper builds the engine block:
+- root = the lowest key note `≥ lo` (minus 12 if above 127)
+- pitch classes made relative to the key
+- 2 bars; family, pattern, gate mode and velocity offset all 0 (meaning "choose")
+
+There is no MT19937. Every decision is `hash32(seed ^ salt)·2⁻³²` (`x^=x>>16; x*=0x7feb352d; x^=x>>15; x*=0x846ca68b; x^=x>>16`). The salts are ASCII tags: `STYL MOTF GATE VOIC G^XR tmka e|zp PHAS PHAT`, and `VOID..VOIP` for Rubycon.
+
+Shared steps:
+1. **Candidates.** Every note in `[lo, hi]` whose pitch class relative to the root is in the sorted, unique pitch-class set.
+2. **Pitch.** A degree on a 7-step scale becomes `root + pcs[d%7] + 12·⌊d/7⌋`. When the set does not have 7 entries, the nearest pitch class to natural minor `0xa6f528` is used. The result is snapped to the candidate with the smallest pitch-class distance, then the smallest absolute distance.
+3. **Velocity.** Pattern base + offset, clamped to `1..127`. The accent flag is `offset > 0`.
+
+**Neon Drive** has 14 pattern records at `0x2030808` (stride `0x138`, vectors filled by the loader). Each record holds:
+- id, family 1–5, tempo
+- 7-step degrees, degree order
+- active 1/16 steps with lengths in steps, gates, base velocity, velocity offsets
+- humanize, 32 per-step degree overrides
+
+Per run:
+- family from `STYL`, then pattern from `MOTF`
+- gate mode 2 (fixed 0.25 gate) with p = 0.2 (`GATE`)
+- degree variation: ±1 with p = v/2, ±octave with p = 0.3v
+- phase offset into the order (`PHAS`/`PHAT`)
+- velocity humanize from an xorshift32 seeded with the seed
+- legato clamp
+
+The wrapper converts with `lround(x/960·400)`, clamps to the 32-step grid, and clamps legato again.
+
+**Rubycon Loop** has 10 pattern records at `0x2031938` (stride `0x80`). Each record holds:
+- a cycle of (slot, duration) pairs, where slot −1 is a rest
+- staccato flag, gates A/B (B from a cycle threshold onwards), base velocity, velocity offsets per step
+- two cycle lengths
+
+Variation swaps up to two used slots to their octave partner (slot ±7) with p = v/2. The wrapper converts with integers: `start·5/12`, `(len·5+6)/12` with a minimum of 1, grid clamp, no legato pass.
+
+In both styles, `0x8a8410` tags the whole riff `"Staccato"` when the engine reports gate mode 2, and `"Normal"` otherwise.
+
+Evidence: [`probe_neon_engine.gdb.py`](probe_neon_engine.gdb.py) records the wrapper request, the engine block, the core events, the converted ticks and the pattern tables. `evidence/neon_rubycon_engines.jsonl` holds:
+- 114 Neon Drive runs, all 14 patterns, both gate modes
+- 74 Rubycon Loop runs, all 10 patterns, both gate modes, 33 runs with slot swaps
+
+The models [`riffer_neon_drive_model.py`](riffer_neon_drive_model.py) and [`riffer_rubycon_model.py`](riffer_rubycon_model.py) reproduce the engine block, the header, every event and every tick with **0 mismatches**. Mutating a probability, the golden-ratio step, the rounding, the tick conversion, a salt or the snap rule makes the replay fail.
+
+### Confidence
+- VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
+- INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
+- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Also open are the Hook, Guitar, Lead Arps and Bass Hooks algorithms (MT19937-based, `0x8c74e0`/`0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
@@ -638,7 +729,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **74/74** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **80/80** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
