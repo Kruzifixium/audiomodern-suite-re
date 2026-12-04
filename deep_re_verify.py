@@ -785,5 +785,97 @@ class StepDescriptorTests(unittest.TestCase):
             self.assertTrue(broken, f"{name} not discriminated by captures")
 
 
+class UiConfigTests(unittest.TestCase):
+    """UI state -> StepSequencer generator config (INSTANT / Pulse path)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _jt(self, table: int, index: int) -> int:
+        return table + struct.unpack_from("<i", self.raw, table + 4 * index)[0]
+
+    def _replay(self) -> int:
+        import contextlib, io
+        import riffer_ui_config_model as m
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(EVIDENCE / "ui_config_instant.jsonl"))
+
+    def test_only_style_0_pulse_reaches_step_sequencer(self) -> None:
+        self.assertEqual(self._jt(0xA5D48C, 0), 0x8A816F)   # Pulse style handler
+        self.assertEqual(self._jt(0xA5D4AC, 0), 0x8A8C64)   # Pulse algorithm case
+        self.assertNotIn(0x8A8C64, [self._jt(0xA5D4AC, i) for i in range(1, 8)])
+        asm = disasm(0x8A8D75, 0x8A8DAC).lower()
+        for token in ("call\t0x8e4960", "0x1ff89d8", "call\t0x8e4ae0"):
+            self.assertIn(token, asm)
+
+    def test_style_object_reads_ui_state(self) -> None:
+        asm = disasm(0x8A7DC0, 0x8A7FFA).lower()
+        for token in ("[rsi + 0x910]", "call\t0x8a7b20", "0xa5ec70", "[r14 + 0x8a9]",
+                      "[r14 + 0x8aa]", "dword ptr [rbx + 0x10], eax", "dword ptr [rbx + 0x14], ecx",
+                      "0x4020000000000000", "[r14 + 0x74e]", "[r14 + 0x74d]", "0xa5d380",
+                      "qword ptr [rbx + 0x20], xmm1", "dword ptr [rbx + 0x28], xmm0"):
+            self.assertIn(token, asm)
+        self.assertEqual(f64_at(self.raw, 0xA5D380), 8.0)
+        self.assertAlmostEqual(f32_at(self.raw, 0xA5EC70), 0.6, places=6)
+
+    def test_pulse_case_copies_style_object_into_config(self) -> None:
+        asm = disasm(0x8A8C64, 0x8A8D75).lower()
+        for token in ("0xa5e624", "cmp\tax, 0xb", "cmp\teax, 0xd", "cmp\teax, 0x19",
+                      "cmp\teax, 0x2c", "[rcx + 0x18]", "[rcx + 0x34]", "[rcx + 0x54]",
+                      "movabs\trax, 0x500000000", "[rcx + 0x58]", "[rcx + 0x6e]", "[rcx + 0x70]"):
+            self.assertIn(token, asm)
+        import riffer_ui_config_model as m
+        self.assertEqual([struct.unpack_from("<i", self.raw, 0xA5E624 + 4 * i)[0] for i in range(12)],
+                         m.SCALE_CLASS)
+
+    def test_pulse_preset_constants(self) -> None:
+        asm = disasm(0x8A816F, 0x8A81DD).lower()
+        for token in ("0xa5cde0", "0xa5cdf0", "0xa5ce00", "movabs\trax, 0x6000000000",
+                      "dword ptr [rbx + 0x60], 0xe", "dword ptr [rbx + 0x69], 0x10101",
+                      "word ptr [rbx + 0x6d], 0x0", "0xa5ce10", "mov\teax, 0x8"):
+            self.assertIn(token, asm)
+        f32s = {0xA5CDE0: 0.7, 0xA5CDE8: 0.85, 0xA5CDEC: 0.14, 0xA5CDF0: 0.82, 0xA5CDF4: 0.78,
+                0xA5CDF8: 0.55, 0xA5CE00: 0.72, 0xA5CE04: 0.82, 0xA5CE10: 0.72, 0xA5CE14: 0.72,
+                0xA28D98: 0.7, 0x9EA11C: 0.85}
+        for address, value in f32s.items():
+            self.assertAlmostEqual(f32_at(self.raw, address), value, places=6, msg=hex(address))
+        self.assertEqual(struct.unpack_from("<4i", self.raw, 0xA5CD60), (96, 12, 14, 1))
+
+    def test_root_note_places_key_inside_range(self) -> None:
+        import riffer_ui_config_model as m
+        for args, want in {(0, 48, 84): 60, (0, 36, 60): 48, (2, 50, 68): 50, (2, 48, 84): 62,
+                           (9, 36, 60): 57, (9, 43, 91): 69, (6, 43, 91): 66}.items():
+            self.assertEqual(m.root_note(*args), want, args)
+        for key in range(12):
+            for lo in range(0, 100, 3):
+                for hi in range(lo + 12, min(lo + 60, 128)):
+                    r = m.root_note(key, lo, hi)
+                    self.assertEqual(r % 12, key)
+                    self.assertTrue(lo <= r <= hi, (key, lo, hi, r))
+
+    def test_live_ui_config_captures_match_model(self) -> None:
+        self.assertEqual(self._replay(), 0)
+
+    def test_live_ui_config_captures_discriminate_ui_inputs(self) -> None:
+        import riffer_ui_config_model as m
+        mutations = {
+            "TOTAL_BEATS": 4.0,
+            "SCALE_CLASS": list(reversed(m.SCALE_CLASS)),
+            "root_note": lambda key, lo, hi: (lo + hi) // 2,
+            "span_class": lambda lo, hi: min(3, (hi - lo) // 12),
+            "STYLE_DENSITY": 0.68,
+        }
+        for name, value in mutations.items():
+            old = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay(), 0, f"{name} not discriminated by captures")
+            finally:
+                setattr(m, name, old)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
