@@ -884,7 +884,7 @@ Note records are 28 bytes: `{step, len, degree, kind, b0, b1, b2, b3, x5, x6}`.
    - velocity = `lroundf(clamp(f48)·w·18) ± xorshift(i5c) + i58`, where w is 1/0.55/0.22/0 by beat position, +0.65 with b0
    - gate = `max(clamp(f4c, 0.05..1)·step·len, 0.1·step)`
    - a slide second note at `base + x5` when b3 and `+0x6b` are set; kind → 2
-3. **Events → notes.**
+7. **Events → notes.**
    - Drop out-of-range events, stable-sort by start with ε = 1e-9, and merge equal starts (b0 wins).
    - When `+0x68` = 0: clamp note, velocity and duration. Otherwise: legato.
    - Commit only non-kind-8 events, on ticks `rint(beat·400)`. The tag comes from `0x1ff88f8` via the `RELATIVE` relocations: Normal, Tie, Slide, Ratchet, PalmMute, AccentPalm, Open, Lead, Ghost, Hybrid.
