@@ -527,13 +527,90 @@ Evidence: `evidence/ui_config_instant.jsonl` (38 Pulse generations).
 ### Confidence
 - VERIFIED: the field sources above, that only Pulse uses the StepSequencer, and that the UI swing knob does not feed `cfg+0x50`.
 - INFERRED: that the "1 ↔ N" loop control in EDIT is the source of `+0x74d/+0x74e` (observed for the selected riff); the label "density" for `+0x28`.
-- OPEN: where the UI swing and FILL values are applied, which must be outside this generator; and what the remaining style handlers write for the non-StepSequencer algorithms.
+- VERIFIED (2026-12-04): the UI swing and FILL are applied outside this generator. See **UI SWING and FILL**.
+- OPEN: what the remaining style handlers write for the non-StepSequencer algorithms.
+
+## UI SWING and FILL — 2026-12-04
+
+Neither control reaches `0x8e4ae0`. Both are per-track fields. The editor applies a change to every selected track (all 6 in the captures).
+
+### Routing (STATIC VERIFIED)
+The editor's `sliderValueChanged` `0x52a900` dispatches on the slider pointer:
+
+| Control | Editor slider | Handler → lambda | Track field |
+|---|---|---|---|
+| SWING knob | `+0x1d8` (0..100, step 1) | `0x52aa9c` → `0x536110` → setter `0x8a1050` | `+0x750` = percent; `+0x7b8` = ratio `s` |
+| FILL slider | `+0x248` | `0x52ad9d` → `0x536280` → setter `0x87e140`, then `0x8ab930` | `+0x93b` = `min(v, 100)` |
+
+The editor sync `0x523980` reads the same fields back into the controls.
+
+### SWING: playback-time grid warp (RUNTIME VERIFIED)
+`s = 0.5 + pct · 0.25 · 0.01`: 0 % gives 0.5 (straight), 100 % gives 0.75.
+
+The step mappers read `s` from track `+0x7b8`:
+- `0x8f46b0` runs on the audio thread, once per sample.
+- `0x8f4550` is its UI twin.
+
+Both map a play position `x`, measured in swing pairs (two steps), to a step and a phase:
+
+```
+f = floor(x); r = x − f
+r ≤ s : step = 2f,     phase = r / s
+r > s : step = 2f + 1, phase = (r − s) / (1 − s)
+```
+
+Notes are not moved. The first step of each pair is stretched to the fraction `s` of the pair, so every odd step starts late. The result then goes through the loop-range and direction handling (`+0x74d/+0x74e`, mode `+0x751`).
+
+The generator's own swing input `cfg+0x50` is a separate mechanism, and the UI never sets it.
+
+### FILL: RootFill post-pass `0x8ac7d0` (RUNTIME VERIFIED)
+Both generation (`0x8aa6ea`) and the FILL slider run `0x8ac7d0`. The slider path (`0x8ab930`) first strips every note tagged `"RootFill"`, then runs the pass again. If FILL is 0 the pass returns at once.
+
+Inputs:
+- the track's note list (0x20-byte records: start/len in ticks with 100 ticks per 1/16 step, pitch, mute byte `+5`, velocity `+8`, tag `+0x18`)
+- the style object (seed `+0x70`, range high `+0x14`)
+- the scale pitch list
+- the track's key `+0x8a9` and loop `+0x74d/+0x74e`
+
+Algorithm (two `std::mt19937` instances, `seed ^ 0x8da6b343` and `seed ^ 0x3b92f47d`):
+1. **Root.** The lowest unmuted note in the key's pitch class. If there is none, the lowest scale pitch in that class. If that is empty too, the fallback `0x8daa60` runs.
+2. **Base velocity.** `trunc(mean velocity) − 4`.
+3. **Steps.** For each step from `min(loop_start,31)` to `min(loop_end,31)`, draw `U(1,100)` on MT #1. If the draw is `≤ FILL` and no unmuted note covers tick `step·100`, add a note:
+   - length `min(3200 − tick, [75, 88, 100, 100][U(0,3)])`
+   - velocity `clamp(U(−14,8) + base, 1, 127)` (values below 2 become 1)
+   - pitch = the root. If `root+12 ≤ range high` and `root+12` is in the scale, it is moved up an octave when `generate_canonical<double>` on MT #2 is `< 0.125`.
+   - record fields: `+0x0c/+0x0d = 0/1`, `+0x14 = step`, tag `"RootFill"`
+4. **Commit.** The list is sorted (`0x8dab80`/`0x8dad40`; every captured output is ordered by start) and committed through `0x8ac420`.
+
+`U(a,b)` is `0x8e46b0`, libstdc++ `uniform_int_distribution` (Lemire's method).
+
+### Runtime evidence
+Probe [`probe_swing_fill.gdb.py`](probe_swing_fill.gdb.py) captures:
+- the swing setter
+- the audio-thread mapper (sampled every 997th call)
+- each fill pass: input list, root and sorted output
+
+The model [`riffer_swing_fill_model.py`](riffer_swing_fill_model.py) replays the captures.
+
+Evidence `evidence/swing_fill_ui.jsonl` covers:
+- 228 swing setter calls and 341 mapper samples at 20 %, 80 % and 100 %, in both halves of the pair
+- 132 fill passes with FILL between 10 % and 74 %, keys C and E, loops 0..31 and 6..19, from both the slider and INSTANT
+- 407 RootFill notes, 47 of them an octave up
+
+Result: 0 mismatches. Every added note is bit-exact except bytes `+0x0e/+0x0f`, which the binary leaves unwritten.
+
+The replay fails if the swing base, the mapper, the length table, the velocity offset, the octave probability, either seed XOR or the step range is changed.
+
+### Confidence
+- VERIFIED: the routing, the swing ratio and mapper, and the fill algorithm above.
+- INFERRED: the audible effect of swing (odd steps start late) follows from the mapper. MIDI output timing was not captured. The UI twin `0x8f4550` did not fire during the captures; its math is identical by static reading.
+- OPEN: the root fallback `0x8daa60` (not hit in the captures).
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
-4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
+4. Exact postprocessing of ghost and Smart Randomization lanes. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
 
@@ -561,7 +638,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **67/67** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **74/74** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
