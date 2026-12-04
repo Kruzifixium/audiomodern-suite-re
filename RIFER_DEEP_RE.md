@@ -763,7 +763,62 @@ Evidence: [`probe_lead_arps.gdb.py`](probe_lead_arps.gdb.py) records the style, 
 
 At the Lead Arps preset (d 0.78, a 0.74, b 0.45, c 0.62), the captures were mode 4 in 34 of 36 calls, with one call each of modes 3 and 5.
 
-OPEN: the phrase builder and renderer after the mode dispatch, which is about 5,000 decompiled lines.
+**Stage 2: rhythm cells (RUNTIME VERIFIED, bit-exact).** Rhythms are lists of 12-byte `{start step, length, f32 value}` cells.
+
+They come from static tables (short when half ≤ 8, long otherwise):
+
+| Primitive | Short table | Long table |
+|---|---|---|
+| P1 `0x8d63b0` | `0xa5dbdc` | `0xa5dc18` |
+| P2 `0x8d64d0` | `0xa5dc90` | `0xa5dcb4` |
+| P3 `0x8d65c0` | `0xa5dd08` | `0xa5dd38` |
+| P4 `0x8d6b90` | `0xa5dd80` | `0xa5dda4` |
+| P5 `0x8d6c80` | `0xa5ddf8` | `0xa5de1c` |
+| P6 `0x8d6ee0` | `0xa5de58` | `0xa5de88` |
+| P7 `0x8d6fe0` | `0xa5dfa8` | `0xa5dff0` |
+| inline (mode 6) | `0xa5dee8` | `0xa5df24` |
+
+Two helpers operate on them:
+- `0x8d58c0` clips cells to the half-loop: it drops cells starting at or after `half`, clamps lengths to `1..half−start`, and stable-sorts by start.
+- `0x8d6d60` shifts every start by k, then clips.
+
+The mode bodies (`0xa5d500`) offer these candidates:
+
+| Mode | Candidates |
+|---|---|
+| 0 | P1, P2, P3 |
+| 1 | P2, P4, P5 |
+| 2 | P5, P5+1, P2 |
+| 3 | P4, P2 |
+| 4 | P6, P3 |
+| 5 | P5, P5+2 |
+| 6 | inline, P5 |
+| 7 | P1, P2, P5 |
+| 8 | P3, P6, P4 |
+
+Building the two rhythms:
+1. `uniform_int(0, n−1)` picks one candidate.
+2. If `a ≥ 0.35` or the candidate has fewer than 5 cells, P7 is appended when `a > 0.8` and half > 7. Otherwise every other cell is kept.
+3. When `c > 0.65`, a float roll below `clamp(d)` shifts the rhythm by 1.
+4. Clipping gives rhythm A.
+5. The sub-variant then sets rhythm B (switch `0xa5d520`):
+
+| Sub-variant | Rhythm B |
+|---|---|
+| 1 | P7 |
+| 2 | A+1 |
+| 5 | P2 if a ≤ 0.5, else P7 |
+| 6 | P4 |
+| 8 | P6 |
+| 9 | P3 |
+| otherwise | A (P2 if A is empty) |
+
+Result: candidates, picked index, A, B and MT position match all 29 calls captured with the stage probe (modes 3/4, sub-variants 3/4/8).
+
+OPEN:
+- the contour stage: `0x8d5f50` cycles a per-mode degree list from the second jump table `0xa5d544`, for example mode 4 → `0xa5ebf0`, with an optional `std::rotate` by `uniform_int(0,2)`
+- the renderer `0x8d4170`, which outputs 48-byte double events
+- the section loop, the tail fill, and the final sort and conversion to Lead/Slide/Ratchet notes
 
 ### Confidence
 - VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
