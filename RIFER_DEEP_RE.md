@@ -732,7 +732,9 @@ Evidence: [`probe_hook.gdb.py`](probe_hook.gdb.py) captures each renderer call. 
 
 At Hook's preset (`d = 0.68`, f2c 0.78, f30 0.32, f34 0.82, flags `+0x6b..+0x6e` = 1,1,0,1), several branches can never fire: ratchet, the `+0x6c` side draws, ±7, ±2 steps and the pickup. They are modelled from the decompile and statically checked, but not exercised.
 
-### Lead Arps `0x8c2fb0` — stage 1: mode selection (RUNTIME VERIFIED, bit-exact)
+### Lead Arps `0x8c2fb0` (RUNTIME VERIFIED end to end, bit-exact)
+
+**Stage 1: mode selection.**
 `0x8c2fb0(track, style, mt, scale notes)` first prepares its inputs:
 - loop steps `N = round(total/step)` (32 for the 8.0/0.25 defaults), half `max(1, N/2)`
 - the root (`style +0x08`) clamped into the range and snapped to the nearest scale note
@@ -815,15 +817,51 @@ Building the two rhythms:
 
 Result: candidates, picked index, A, B and MT position match all 29 calls captured with the stage probe (modes 3/4, sub-variants 3/4/8).
 
-OPEN:
-- the contour stage: `0x8d5f50` cycles a per-mode degree list from the second jump table `0xa5d544`, for example mode 4 → `0xa5ebf0`, with an optional `std::rotate` by `uniform_int(0,2)`
-- the renderer `0x8d4170`, which outputs 48-byte double events
-- the section loop, the tail fill, and the final sort and conversion to Lead/Slide/Ratchet notes
+**Stage 3: contours.**
+- Contour A is the per-mode degree list from `0xa5d544` (mode 4 → `0xa5ebf0 = 0,7,4,5,2,4,0,7`). When the list is longer than 4 and a float roll is below 0.25, it is rotated left by `uniform_int(0,2)`. `0x8d5f50` then cycles it to rhythm A's length.
+- Contour B depends on the sub-variant (switch `0xa5d564`):
+
+| Sub-variant | Contour B |
+|---|---|
+| 0 | A + (i%3 == 0) |
+| 2 | A ± 1, with +1 for the first half |
+| 4 | A + 7 |
+| 5 | `max(0, 4 − A[n−1−i])` |
+| 7 | `max(0, 4 − A[i])` |
+| 1, 3, 6, 8, ≥ 9 | a static list cycled to length (`0xa5ece0`, `0xa5ed14`, `0xa5e0f4`, `0xa5e110`, `0xa5ed30`) |
+
+  The last element of contour B is always set to 0.
+- From the second section on, a roll below clamp(`+0x30`) adds 1 to both contours.
+
+**Stage 4: renderer `0x8d4170`.** It outputs 48-byte events `{double start beat, double dur, note, vel, step, sub-index, accent, tag}`. For each cell:
+1. Step `t = start + pos`, length clipped to the loop.
+2. Degree from the contour; an octave +1 for (flag and (mode 8 or sub-variant 4/9)), and another +1 when d > 0.75 and `u < 0.3b`. The degree is wrapped over `rel` with octave carry.
+3. The note is the nearest scale note to `root + rel[deg] + 12·oct` (lower note on a tie).
+4. Ratchet: needs flag `+0x6e`, length ≥ 2 and d > 0.68, then `u < 0.25·d·b + 0.1`. Under flag `+0x6b` with flag set, it is only allowed before step `2·half−4`. A ratchet gives 2 sub-notes tagged "Ratchet".
+5. Gate is `max(f4c·len·step/count, 0.001)`.
+6. Velocity is `roundf(v·f48·16) + i58 + uniform_int(±i5c)`, clamped to `1..127`. Accent is `v ≥ 0.86`.
+7. "Slide": needs `+0x6b`, flag set, not a ratchet, and d > 0.7, then `u < 0.12b + 0.05`.
+8. Discarded rolls are made under `+0x6c` when d > 0.82.
+
+**Stage 5: sections and notes.**
+- Sections of `2·half` steps each re-run stages 2–4: A at `pos` with flag 0, B at `pos+half` with flag 1. A leftover tail renders the `0xa5dbb0` cells with contour [4, 0].
+- The events are stable-sorted by start and merged: an overlap cuts the earlier note (minimum 0.001 beats), and at the same start the louder note wins.
+- Conversion to notes: tick = `rint(beat·400)` on the 3,200-tick grid, pitch and velocity clamped, attribute record `{vel, accent, 1, sub-index, step, tag}`.
+
+**Evidence and result.** The probe now also captures every renderer call: cells, contour, arguments, pitch context and appended events.
+- `evidence/lead_arps_calls.jsonl` holds 94 calls: modes 3/4/5 with sub-variants 2/3/4/6/7/8.
+- `generate()` reproduces the committed notes (tick, length, pitch, velocity, accent, sub-index, step, tag) and the final MT position for **94/94** calls, from only the entry MT state, the style object and the scale notes.
+- The 29 render-level captures also match every intermediate: 420 events.
+- Mutating the rounding, the contours or the note conversion breaks the replay.
+
+Remaining inputs:
+- The relative pitch-class set comes from the runtime-built scale table `0x8cd400` (style `+0x0c`). Only Minor was observed.
+- Modes 0/1/2/6/7/8, the thinning/extension branches (`a < 0.35`, `a > 0.8`), the `c > 0.65` shift, the multi-section path and the tail are modelled from the code but were not exercised at the Lead Arps preset.
 
 ### Confidence
 - VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed up to the mode selection (see **Lead Arps**). Still open are its phrase builder, plus the Guitar and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed end to end (see **Lead Arps**). Still open are the Guitar and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
@@ -857,7 +895,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **87/87** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **90/90** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
