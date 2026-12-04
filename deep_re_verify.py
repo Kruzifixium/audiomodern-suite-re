@@ -877,5 +877,117 @@ class UiConfigTests(unittest.TestCase):
                 setattr(m, name, old)
 
 
+class SwingFillTests(unittest.TestCase):
+    """UI SWING (playback time-warp) and FILL (RootFill post-pass), outside 0x8e4ae0."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _replay(self) -> int:
+        import contextlib, io
+        import riffer_swing_fill_model as m
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(EVIDENCE / "swing_fill_ui.jsonl"))
+
+    def test_editor_routes_swing_and_fill_sliders(self) -> None:
+        asm = disasm(0x52A900, 0x52A980).lower()
+        for token in ("cmp\tqword ptr [rdi + 0x1d8], rsi", "cmp\tqword ptr [rbx + 0x248], r14"):
+            self.assertIn(token, asm)
+        self.assertIn("0x536110", disasm(0x52AA9C, 0x52AAD5).lower())   # swing invoker
+        self.assertIn("0x536280", disasm(0x52AD9D, 0x52AE14).lower())   # fill invoker
+        self.assertIn("jmp\t0x8a1050", disasm(0x536110, 0x536134).lower())
+        fill_inv = disasm(0x536280, 0x53629F).lower()
+        self.assertIn("call\t0x87e140", fill_inv)
+        self.assertIn("jmp\t0x8ab930", fill_inv)
+        # editor sync reads the same track fields back: swing +0x750, fill +0x93b
+        self.assertIn("byte ptr [rbx + 0x750]", disasm(0x523865, 0x523886).lower())
+        self.assertIn("byte ptr [r14 + 0x93b]", disasm(0x5239B5, 0x5239D7).lower())
+
+    def test_swing_setter_and_ratio(self) -> None:
+        asm = disasm(0x8A1050, 0x8A10B2).lower()
+        for token in ("byte ptr [r14 + 0x750], r15b", "0xa333e8", "0xa24e10", "0x9ea1e0",
+                      "qword ptr [r14 + 0x7b8], xmm0"):
+            self.assertIn(token, asm)
+        self.assertEqual((f64_at(self.raw, 0xA333E8), f64_at(self.raw, 0xA24E10),
+                          f64_at(self.raw, 0x9EA1E0)), (0.25, 0.01, 0.5))
+        import riffer_swing_fill_model as m
+        self.assertEqual(m.swing_ratio(0), 0.5)
+        self.assertEqual(m.swing_ratio(100), 0.75)
+
+    def test_playback_mappers_read_swing_ratio(self) -> None:
+        for start, stop in ((0x8F45B5, 0x8F4623), (0x8F4729, 0x8F4782)):
+            asm = disasm(start, stop).lower()
+            self.assertIn("qword ptr [rbx + 0x7b8]", asm)
+            self.assertIn("cmpltsd", asm)
+            self.assertIn("addsd\txmm0, xmm0", asm)
+        import riffer_swing_fill_model as m
+        for s in (0.5, 0.55, 0.7, 0.75):
+            self.assertEqual(m.swing_map(3.0, s), (6.0, 0.0))
+            idx, ph = m.swing_map(3.0 + s * 0.999, s)   # just before the swung step starts
+            self.assertEqual(idx, 6.0)
+            self.assertAlmostEqual(ph, 0.999)
+            idx, ph = m.swing_map(3.0 + s + (1 - s) / 2, s)
+            self.assertEqual(idx, 7.0)
+            self.assertAlmostEqual(ph, 0.5)
+
+    def test_fill_setter_and_pass(self) -> None:
+        setter = disasm(0x87E140, 0x87E179).lower()
+        self.assertIn("cmp\tebp, 0x64", setter)
+        self.assertIn("byte ptr [r14 + 0x33], al", setter)            # 0x908 + 0x33 = 0x93b
+        self.assertIn("byte ptr [rdi + 0x93b]", disasm(0x8AC7D0, 0x8AC800).lower())
+        asm = disasm(0x8ACCBF, 0x8ACDF7).lower()
+        for token in ("0x8da6b343", "0x3b92f47d", "0x6c078965", "0x6400000001", "0x8fffffff2",
+                      "0x300000000"):
+            self.assertIn(token, asm)
+        body = disasm(0x8ACE4E, 0x8AD3E2).lower()
+        for token in ("call\t0x8e46b0", "imul\tr13d, r13d, 0x64", "0xa5d360", "mov\tebx, 0xc80",
+                      "0xa41a28", "word ptr [r15 + 0xc], 0x100", "0xa5e79f"):
+            self.assertIn(token, body)
+        self.assertEqual(struct.unpack_from("<4i", self.raw, 0xA5D360), (75, 88, 100, 100))
+        self.assertEqual(f64_at(self.raw, 0xA41A28), 0.125)
+        self.assertEqual(self.raw[0xA5E79F:0xA5E7A8], b"RootFill\0")
+        # generation and the slider both run the pass; the slider path strips old RootFill notes
+        self.assertIn("call\t0x8ac7d0", disasm(0x8AA6D8, 0x8AA6EF).lower())
+        self.assertIn("0xa5e79f", disasm(0x8ABBF0, 0x8ABBF7).lower())
+
+    def test_rng_primitives_match_reference(self) -> None:
+        import riffer_swing_fill_model as m
+        g = m.MT19937(5489)
+        self.assertEqual([g() for _ in range(3)], [3499211612, 581869302, 3890346734])
+        g = m.MT19937(5489)
+        for _ in range(9999):
+            g()
+        self.assertEqual(g(), 4123659995)   # std::mt19937 10000th output
+        g = m.MT19937(1)
+        draws = [m.uniform_int(g, 1, 100) for _ in range(2000)]
+        self.assertEqual((min(draws), max(draws)), (1, 100))
+
+    def test_live_swing_fill_captures_match_model(self) -> None:
+        self.assertEqual(self._replay(), 0)
+
+    def test_live_swing_fill_captures_discriminate_model(self) -> None:
+        import riffer_swing_fill_model as m
+        mutations = {
+            "SWING_BASE": 0.45,
+            "swing_map": lambda x, s: (2 * int(x) + (x % 1 > 0.5), 0.0),
+            "FILL_LENGTHS": (100, 100, 88, 75),
+            "FILL_VEL_OFFSET": 0,
+            "FILL_OCTAVE_P": 0.25,
+            "SEED_XOR_STEPS": 0,
+            "SEED_XOR_OCTAVE": 0,
+            "fill_steps": lambda ls, le: range(0, 32),
+        }
+        for name, value in mutations.items():
+            old = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay(), 0, f"{name} not discriminated by captures")
+            finally:
+                setattr(m, name, old)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
