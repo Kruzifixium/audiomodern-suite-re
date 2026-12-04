@@ -12,6 +12,11 @@ Same harness as probe_ui_config.gdb.py. Per call it records
           the picked index (0x8c43ed), rhythm A after the clip (0x8c4aeb,
           [rsp+0x2a8]) and rhythm B after the sub-variant switch (0x8c4d00,
           [rsp+0xf0]), each with the MT index
+  renders: every call of the renderer 0x8d4170(events, cells, contour, pos,
+          mode, sub, &steps, &pitch_ctx, style, flag, mt): the cells, the
+          contour, the scalar args, the pitch context block (scale-note
+          vector, 0x8cd400 vector, root/anchor) and, on return (0x8c61d7 /
+          0x8c622d / 0x8c6578), the appended 0x30-byte events and MT index
   notes : after the call returns to 0x8a8410 (0x8a96da) the committed note
           list (packed notes proc+0x218 + attribute records 0x2029a58[proc+8])
           and the final MT index
@@ -106,6 +111,39 @@ def stage(name, vec_off, reg_idx=None):
     return f
 
 
+def render_entry():
+    c = st["cur"]
+    if c is None:
+        return
+    sp = reg("rsp")
+    ev = reg("rdi")
+    steps_p, ctx, style, flag = q(sp + 8), q(sp + 0x10), q(sp + 0x18), struct.unpack("<i", rd(sp + 0x20, 4))[0]
+
+    def v(obj, size=None):
+        b, e = q(obj), q(obj + 8)
+        return rd(b, e - b).hex()
+    c["pending_render"] = {"cells": v(reg("rsi")), "contour": v(reg("rdx")),
+                           "pos": reg("rcx") & 0xFFFFFFFF, "mode": reg("r8") & 0xFFFFFFFF,
+                           "sub": reg("r9") & 0xFFFFFFFF, "steps": rd(steps_p, 8).hex(),
+                           "ctx": rd(ctx, 0x40).hex(), "ctx_scale": v(ctx), "ctx_vec2": v(ctx + 0x18),
+                           "style_ptr_ok": style == 0 or True, "flag": flag,
+                           "ev_obj": ev, "ev_before": (q(ev + 8) - q(ev)) // 0x30,
+                           "mt_index_in": q(c["mt_ptr"] + 0x1380)}
+
+
+def render_ret():
+    c = st["cur"]
+    if c is None or "pending_render" not in c:
+        return
+    r = c.pop("pending_render")
+    ev = r.pop("ev_obj")
+    b, e = q(ev), q(ev + 8)
+    allev = rd(b, e - b)
+    r["events"] = allev[r["ev_before"] * 0x30:].hex()
+    r["mt_index_out"] = q(c["mt_ptr"] + 0x1380)
+    c.setdefault("renders", []).append(r)
+
+
 def done():
     c = st["cur"]
     if c is None:
@@ -135,6 +173,9 @@ BP(0x8C3FA7, mode)
 BP(0x8C43ED, stage("cands", 0xF0))
 BP(0x8C4AEB, stage("rhythm_a", 0x2A8))
 BP(0x8C4D00, stage("rhythm_b", 0xF0))
+BP(0x8D4170, render_entry)
+for ret_addr in (0x8C61D7, 0x8C622D, 0x8C6578):
+    BP(ret_addr, render_ret)
 BP(0x8A96DA, done)
 gdb.events.exited.connect(lambda e: out.close())
 gdb.execute("continue")

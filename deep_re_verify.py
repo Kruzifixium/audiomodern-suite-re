@@ -1174,6 +1174,48 @@ class LeadArpsTests(unittest.TestCase):
     def test_live_mode_selection_matches_model(self) -> None:
         self.assertEqual(self._replay(), 0)
 
+    def test_rhythm_contour_and_render_constants(self) -> None:
+        import riffer_lead_arps_model as m
+        long_p6 = m.cells_from(self.raw[0xA5DE88:0xA5DE88 + 0x60])
+        self.assertEqual([(s, l) for s, l, _ in long_p6],
+                         [(0, 1), (2, 1), (4, 1), (6, 1), (8, 1), (10, 1), (12, 2), (15, 1)])
+        self.assertEqual(m.ints_at(0xA5EBF0, 8), [0, 7, 4, 5, 2, 4, 0, 7])     # mode 4 contour
+        self.assertIn("0xa5d544", disasm(0x8C4D12, 0x8C4D28).lower())        # contour jump table
+        self.assertIn("0xa5d564", disasm(0x8C52B7, 0x8C52C9).lower())        # contour-B switch
+        for a, v in {0xA2B140: 0.75, 0x9EA124: 0.3, 0xA2CF24: 0.68, 0x9EA134: 0.1, 0xA5E680: 0.86,
+                     0xA2B1F8: 16.0, 0xA2B218: 0.12, 0xA335F0: 0.82, 0x9EA1A4: 0.04}.items():
+            self.assertAlmostEqual(f32_at(self.raw, a), v, places=6, msg=hex(a))
+        self.assertEqual(f64_at(self.raw, 0xA24E08), 0.001)
+        self.assertEqual(disasm(0x8D4170, 0x8D4171).count("8d4170"), 1)
+        self.assertEqual(self.raw[0xA5E75A:0xA5E760], b"Slide\0")
+
+    def test_live_end_to_end_matches_model(self) -> None:
+        import contextlib, io
+        import riffer_lead_arps_model as m
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = m.check(str(EVIDENCE / "lead_arps_calls.jsonl"))
+        self.assertEqual(rc, 0)
+        self.assertIn("end_to_end=94/94", buf.getvalue())
+
+    def test_render_and_notes_discriminate(self) -> None:
+        import riffer_lead_arps_model as m
+        orig_render, orig_notes, orig_contours = m.render, m.to_notes, m.contours
+        mutations = {
+            "roundf": lambda x: int(float(x)),
+            "to_notes": lambda ev: orig_notes(ev)[:-1],
+            "contours": lambda mode, sub, A, B, g: tuple(reversed(orig_contours(mode, sub, A, B, g))),
+            "CONTOURS": {k: (a + 4, n) for k, (a, n) in m.CONTOURS.items()},
+        }
+        for name, value in mutations.items():
+            saved = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay(), 0, name)
+            finally:
+                setattr(m, name, saved)
+        self.assertIs(m.render, orig_render)
+
     def test_mode_selection_discriminates(self) -> None:
         import riffer_lead_arps_model as m
         old = m.MODE8_SUB
