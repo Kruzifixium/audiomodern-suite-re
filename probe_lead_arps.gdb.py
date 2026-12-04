@@ -1,0 +1,113 @@
+"""GDB probe: Lead Arps generator 0x8c2fb0(track, style, mt, scale notes).
+
+Same harness as probe_ui_config.gdb.py. Per call it records
+  entry : style object (0x78 bytes), the full std::mt19937 state (624 words
+          + index at +0x1380) and the scale-note vector (RCX)
+  mode  : at the first pass of the phrase loop (0x8c3fa7) the arp mode
+          ([rsp+0x1a0], jump table 0xa5d500) and sub-variant ([rsp+0x150])
+          plus the MT index, i.e. everything 0x8d61a0 and the per-mode roll
+          consumed
+  notes : after the call returns to 0x8a8410 (0x8a96da) the committed note
+          list (packed notes proc+0x218 + attribute records 0x2029a58[proc+8])
+          and the final MT index
+"""
+import gdb, json, os, struct
+
+BINARY = "/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4"
+OUT = os.environ.get("RIFFER_PROBE_OUT", "lead_arps.jsonl")
+LABEL = os.environ.get("RIFFER_PROBE_LABEL", "")
+
+gdb.execute("set pagination off")
+gdb.execute("set confirm off")
+gdb.execute("set disable-randomization on")
+gdb.execute("starti")
+base = None
+for line in gdb.execute("info proc mappings", to_string=True).splitlines():
+    cols = line.split()
+    if BINARY in line and len(cols) >= 5 and cols[3] in ("0x0", "0000000000000000"):
+        base = int(cols[0], 16)
+        break
+assert base is not None
+inf = gdb.selected_inferior()
+out = open(OUT, "w")
+st = {"cur": None, "tags": {}}
+
+
+def rd(addr, n):
+    return bytes(inf.read_memory(addr, n)) if n > 0 else b""
+
+
+def reg(r):
+    return int(gdb.parse_and_eval("$" + r)) & 0xFFFFFFFFFFFFFFFF
+
+
+def q(addr):
+    return struct.unpack("<Q", rd(addr, 8))[0]
+
+
+def label():
+    return open(LABEL).read().strip() if LABEL and os.path.exists(LABEL) else ""
+
+
+def cstr(p):
+    if p not in st["tags"]:
+        st["tags"][p] = rd(p, 32).split(b"\0")[0].decode("utf-8", "replace") if p else ""
+    return st["tags"][p]
+
+
+class BP(gdb.Breakpoint):
+    def __init__(self, off, fn):
+        super().__init__("*0x%x" % (base + off))
+        self.fn = fn
+
+    def stop(self):
+        self.fn()
+        return False
+
+
+def entry():
+    mt, sv = reg("rdx"), reg("rcx")
+    b, e = q(sv), q(sv + 8)
+    st["cur"] = {"bp": "lead_arps", "label": label(), "style": rd(reg("rsi"), 0x78).hex(),
+                 "mt": rd(mt, 0x1388).hex(), "scale": rd(b, e - b).hex(), "mt_ptr": mt}
+
+
+def mode():
+    c = st["cur"]
+    if c is None or "mode" in c:
+        return
+    sp = reg("rsp")
+    c["mode"] = struct.unpack("<i", rd(sp + 0x1A0, 4))[0]
+    c["sub"] = struct.unpack("<q", rd(sp + 0x150, 8))[0]
+    c["mt_index_mode"] = q(c["mt_ptr"] + 0x1380)
+
+
+def done():
+    c = st["cur"]
+    if c is None:
+        return
+    st["cur"] = None
+    proc = q(reg("rsp") + 0x10)
+    n = rd(proc + 0x618, 1)[0]
+    packed = rd(proc + 0x218, 8 * n)
+    tab = 0x2029A58 + base + 24 * rd(proc + 8, 1)[0]
+    attrs = rd(q(tab), q(tab + 8) - q(tab))
+    notes = []
+    for i in range(n):
+        start, length, pitch, b5, w6 = struct.unpack_from("<HHBBH", packed, 8 * i)
+        rec = [start, length, pitch]
+        if 24 * (i + 1) <= len(attrs):
+            vel, a4, a5, a6, a8, ac, tp = struct.unpack_from("<iBBHiiQ", attrs, 24 * i)
+            rec += [vel, a4, a5, a8, ac, cstr(tp)]
+        notes.append(rec)
+    c["notes"] = notes
+    c["mt_index_end"] = q(c.pop("mt_ptr") + 0x1380)
+    out.write(json.dumps(c) + "\n")
+    out.flush()
+
+
+BP(0x8C2FB0, entry)
+BP(0x8C3FA7, mode)
+BP(0x8A96DA, done)
+gdb.events.exited.connect(lambda e: out.close())
+gdb.execute("continue")

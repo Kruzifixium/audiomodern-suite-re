@@ -1139,5 +1139,55 @@ class HookTests(unittest.TestCase):
                 setattr(m, name, old)
 
 
+class LeadArpsTests(unittest.TestCase):
+    """Lead Arps 0x8c2fb0, stage 1: arp mode and sub-variant selection."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _replay(self) -> int:
+        import contextlib, io
+        import riffer_lead_arps_model as m
+        with contextlib.redirect_stdout(io.StringIO()):
+            return m.check(str(EVIDENCE / "lead_arps_calls.jsonl"))
+
+    def test_weight_constants_and_dispatch(self) -> None:
+        import numpy as np
+        got = np.frombuffer(self.raw[0xA5D1C0:0xA5D200], dtype="<f4")
+        want = [0.08, 0.05, 0.10, 0.08, 0.10, 0.12, 0.13, 0.10, 0.12, 0.14, 0.06, 0.06,
+                0.07, 0.12, 0.08, 0.10]
+        self.assertTrue(np.allclose(got, want, atol=1e-7))
+        self.assertAlmostEqual(f32_at(self.raw, 0xA310C0), 0.14, places=6)
+        self.assertAlmostEqual(f32_at(self.raw, 0xA2CEE0), 0.08, places=6)
+        self.assertEqual(struct.unpack_from("<4i", self.raw, 0xA5D370), (4, 9, 1, 6))
+        self.assertIn("call\t0x8d61a0", disasm(0x8C32F0, 0x8C3301).lower())
+        targets = [self._jt(i) for i in range(8)]
+        self.assertEqual(targets, [0x8C3FCD, 0x8C415B, 0x8C404F, 0x8C40D9, 0x8C4019, 0x8C41A7,
+                                   0x8C422F, 0x8C410F])
+
+    def _jt(self, i: int) -> int:
+        return 0xA5D500 + struct.unpack_from("<i", self.raw, 0xA5D500 + 4 * i)[0]
+
+    def test_live_mode_selection_matches_model(self) -> None:
+        self.assertEqual(self._replay(), 0)
+
+    def test_mode_selection_discriminates(self) -> None:
+        import riffer_lead_arps_model as m
+        old = m.MODE8_SUB
+        orig_weights = m.weights
+        for name, value in {"weights": lambda d, a, b, c: list(reversed(orig_weights(d, a, b, c))),
+                            "ucanon_f": lambda g: m.np.float32(0.5)}.items():
+            saved = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay(), 0, name)
+            finally:
+                setattr(m, name, saved)
+        self.assertEqual(m.MODE8_SUB, old)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
