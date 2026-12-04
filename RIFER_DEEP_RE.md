@@ -692,10 +692,50 @@ Evidence: [`probe_neon_engine.gdb.py`](probe_neon_engine.gdb.py) records the wra
 
 The models [`riffer_neon_drive_model.py`](riffer_neon_drive_model.py) and [`riffer_rubycon_model.py`](riffer_rubycon_model.py) reproduce the engine block, the header, every event and every tick with **0 mismatches**. Mutating a probability, the golden-ratio step, the rounding, the tick conversion, a salt or the snap rule makes the replay fail.
 
+### Hook renderer (RUNTIME VERIFIED, bit-exact)
+Case 1 builds the Hook riff from static item banks. It uses the generator's MT19937, seeded with `style +0x70` at the start of `0x8a8410`.
+
+**Preamble** (`0x8a9973..0x8aa189`):
+- `rel` = the sorted pitch classes of the candidate notes relative to the root `style +0x08`.
+- The second, third, fifth and seventh are the first `rel` index equal to {1,2}, {3,4}, {7} or {10,11}. If none matches, the nearest index wins (first on a tie).
+
+**Banks** (`0x8c74e0`): chosen by density `style +0x28`.
+
+| Density | Items per bank |
+|---|---|
+| < 0.35 | 6 |
+| < 0.72 | 8 |
+| otherwise | 10 |
+
+Bank 0 is rendered at offset 0. Bank 1 is rendered at offset 16 only when the loop is longer than 16 steps.
+
+Items are `0x14` bytes:
+- step, length (in steps), velocity weight
+- keep flag, lead flag
+- role: 0 root, 1 second, 2 third, 3 third+1, 4 fifth, 5 seventh, otherwise fifth+1
+
+**Renderer `0x8c77d0`**, per item at `t = step + offset` (skipped when `t ≥ loop length`):
+1. **Keep.** Unless `keep` is set or the step is late (bar 2, step > 11), keep with `p = clamp((0.5·d+0.5)·f2c + base, 0.05, 0.98)` in float32. `base` is `f34·0.16·d` off the beat and `(1−f34)·0.06` on the beat.
+2. **Lead / downbeat.** For lead items, steps 0/8 or late steps: with `u > 0.55·d`, retarget to the root (steps 0/8, bar 1) or the fifth. Variation then follows only if `u ≤ 0.35·d`.
+3. **Variation.** With `u < (0.7d+0.2)·f30`, step `uniform_int(±1)` (±2 when d > 0.7). A zero result is replaced by a coin flip. When d > 0.75, ±7 with `u < 0.15·f30`.
+4. **Octave.** When d > 0.65 and `u < 0.16·f30+0.14`, octave direction is +1 if `u < 0.66`, else −1.
+5. **Pitch** (`0x8ca610`). The scale index wraps over `rel` with octaves. The note is moved by `round((0.62·(hi−lo)+lo−note)/12)+dir` octaves, then snapped to the nearest candidate of the same pitch class (lower on a tie), or to any candidate if none match.
+6. **Velocity.** `rint(weight·f48) + i58 + uniform_int(±i5c)`, clamped to `1..127`.
+7. **Length.** `max(len,1)` steps, forced to 1 when d > 0.55 and `u < 0.1·f30`. Duration is `rint(f4c·steps·100)`, clamped to `12..180` ticks.
+8. **Ratchet.** Only when flag `+0x6e` is set, steps = 1, d > 0.72 and `u < 0.14·f30+0.08`, inside `total beats`: two "Ratchet" notes 50 ticks apart, the second 10 velocity lower. Otherwise one "Lead" or "Normal" note.
+9. **Side draws** (`0x8caab0`, results discarded). Draws are made under flags `+0x6b` (d > 0.62) and `+0x6c` (d > 0.72). They matter only to keep the RNG in sync.
+10. **Pickup.** When flag `+0x6d` is set, d > 0.6, the step is off the beat and `u < 0.1·f34+0.05`: a 40-tick "GhostMute" root note one step earlier.
+
+`u` is `generate_canonical<double>` (two MT draws). `uniform_int` is `0x8e46b0`. `0x8a8410` then sorts the events, applies legato to adjacent non-ratchet notes and commits them.
+
+Evidence: [`probe_hook.gdb.py`](probe_hook.gdb.py) captures each renderer call. That includes the full `std::mt19937` state (624 words + index), the context block, the bank items, the appended `0x28`-byte events and the MT index afterwards. In `evidence/hook_renderer.jsonl` (44 calls, 301 events), [`riffer_hook_model.py`](riffer_hook_model.py) reproduces every event field, the tag, the preamble indices and the final MT position with **0 mismatches**. Removing the side draws, the octave direction or the rounding, or breaking the preamble, makes the replay fail.
+
+At Hook's preset (`d = 0.68`, f2c 0.78, f30 0.32, f34 0.82, flags `+0x6b..+0x6e` = 1,1,0,1), several branches can never fire: ratchet, the `+0x6c` side draws, ±7, ±2 steps and the pickup. They are modelled from the decompile and statically checked, but not exercised.
+
 ### Confidence
 - VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Also open are the Hook, Guitar, Lead Arps and Bass Hooks algorithms (MT19937-based, `0x8c74e0`/`0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Still open are the Guitar, Lead Arps and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
@@ -729,7 +769,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **80/80** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **84/84** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
