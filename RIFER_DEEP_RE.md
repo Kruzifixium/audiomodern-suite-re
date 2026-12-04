@@ -858,10 +858,52 @@ Remaining inputs:
 - The relative pitch-class set comes from the runtime-built scale table `0x8cd400` (style `+0x0c`). Only Minor was observed.
 - Modes 0/1/2/6/7/8, the thinning/extension branches (`a < 0.35`, `a > 0.8`), the `c > 0.65` shift, the multi-section path and the tail are modelled from the code but were not exercised at the Lead Arps preset.
 
+### Guitar `0x8be220` (RUNTIME VERIFIED end to end, bit-exact)
+Guitar never touches the generator's MT19937. It runs its own xorshift32: `x^=x<<13; x^=x>>17; x^=x<<5`, with 0 → `0xa341316c`, seeded from style `+0x70`. A uniform draw is `(x & 0xffffff)·2⁻²⁴` in float32.
+
+Note records are 28 bytes: `{step, len, degree, kind, b0, b1, b2, b3, x5, x6}`.
+
+1. **Setup.**
+   - Pool = every note in `[lo, hi]` whose pitch class relative to the root is in the `0x8cd400` scale set.
+   - Base = the root-pitch-class note nearest `lround(0.33·(hi−lo)+lo)`.
+   - One draw picks template `x % (6 − !+0x6d)`; when `+0x6d` is off, ids ≥ 2 shift up by one. The templates come from switch `0x8be6ac`; their record heads are in `.rodata` near `0xa5cfd0`.
+2. **Filter.**
+   - Keep probability = `clamp(0.18·d + (0.68·a + 0.18))`.
+   - When `d ≤ 0.34`, degrees are folded (6 → 5, |deg| > 7 → 7/−5) and kinds become 4/6.
+   - Records with b1 that are off steps 0/8 are dropped by a roll. Kind 8 is dropped when `+0x6d` is off.
+3. **Sort 1 and extras.** Sort, then `d > 0.62` may append `(7,1,0,4)` (roll below `clamp(0.35c+0.25)`), and `d > 0.72` appends `(15,1,7,6)`. Then sort 2.
+4. **Even bars.** The list is deduped one record per step; the later record wins unless only the earlier one has b0.
+5. **Variation (odd bars).**
+   - Steps ≥ 12 are dropped when d > 0.24.
+   - Records with b2 roll below `clamp(0.7b + 0.35d)`. The first such roll re-pitches from `0xa5db8c = {0,3,5,7,10,12,7,5,0}`: always from step 8 on, below that with a further roll < 0.45.
+   - When d > 0.55, a roll < 0.35 flips kind 4 → 6 and other kinds → 7.
+   - Step 10 becomes the fifth when d > 0.5.
+   - Bar-end records are appended (depending on `d < 0.35`), kind 8 → 4 when `+0x6d` is off, then sort 3 and a last-wins dedupe.
+6. **Render** (`0x8ccdf0`): bars of `lround(4/step)` steps alternate between the even and odd lists. For each record:
+   - note = nearest pool note to the octave-folded `degree + base`
+   - velocity = `lroundf(clamp(f48)·w·18) ± xorshift(i5c) + i58`, where w is 1/0.55/0.22/0 by beat position, +0.65 with b0
+   - gate = `max(clamp(f4c, 0.05..1)·step·len, 0.1·step)`
+   - a slide second note at `base + x5` when b3 and `+0x6b` are set; kind → 2
+3. **Events → notes.**
+   - Drop out-of-range events, stable-sort by start with ε = 1e-9, and merge equal starts (b0 wins).
+   - When `+0x68` = 0: clamp note, velocity and duration. Otherwise: legato.
+   - Commit only non-kind-8 events, on ticks `rint(beat·400)`. The tag comes from `0x1ff88f8` via the `RELATIVE` relocations: Normal, Tie, Slide, Ratchet, PalmMute, AccentPalm, Open, Lead, Ghost, Hybrid.
+
+Evidence and result: [`probe_guitar.gdb.py`](probe_guitar.gdb.py) captures the style, the scale set, the template, every sort input, every render call (with xorshift state before and after) and the committed notes. In `evidence/guitar_calls.jsonl` (62 calls, templates 0/1/3/4/5), [`riffer_guitar_model.py`](riffer_guitar_model.py) reproduces every stage input, all 1,142 render events and the committed notes of **62/62** calls from only the style object and the scale set.
+
+At the preset (d 0.64, a 0.76, b 0.34, c 0.58, flags `+0x6b..+0x6e` = 1,1,0,1) these parts are not exercised; they are modelled from the code:
+- the low-density branches
+- the `d > 0.72` extras
+- template 2
+- the b0 rule of the first dedupe, which never meets equal steps
+- the octave fold, which never leaves the range
+- the `+0x68` legato branch
+- the inline ratchet path `0x8c0efc` (d > 0.68), which raises `NotImplementedError` in the model
+
 ### Confidence
 - VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed end to end (see **Lead Arps**). Still open are the Guitar and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed end to end (see **Lead Arps**). Guitar is closed too (see **Guitar**). Still open is the Bass Hooks algorithm (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
@@ -895,7 +937,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **90/90** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **94/94** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
