@@ -1139,6 +1139,77 @@ class HookTests(unittest.TestCase):
                 setattr(m, name, old)
 
 
+class GuitarTests(unittest.TestCase):
+    """Guitar 0x8be220 (own xorshift32, no MT19937)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not BIN.is_file():
+            raise unittest.SkipTest(f"reference binary missing: {BIN}")
+        cls.raw = BIN.read_bytes()
+
+    def _replay(self) -> tuple[int, str]:
+        import contextlib, io
+        import riffer_guitar_model as m
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = m.check(str(EVIDENCE / "guitar_calls.jsonl"))
+        return rc, buf.getvalue()
+
+    def test_xorshift_and_constants(self) -> None:
+        asm = disasm(0x8BE220, 0x8BE250).lower()
+        self.assertIn("0xa341316c", asm)
+        self.assertIn("[rsi + 0x70]", asm)
+        import riffer_guitar_model as m
+        self.assertEqual(struct.unpack_from("<9i", self.raw, 0xA5DB8C), m.REPITCH)
+        for addr, rec in ((0xA5D180, m.R1), (0xA5D190, m.R2)):
+            self.assertEqual(struct.unpack_from("<4i", self.raw, addr), rec[:4])
+        for a, v in {0xA2CF0C: 0.18, 0xA2CF14: 0.34, 0xA2CF24: 0.68, 0xA335D8: 0.24, 0x9EA0A8: 0.45,
+                     0xA2CEE8: 0.22, 0xA2CEF4: 0.65, 0xA30694: 18.0}.items():
+            self.assertAlmostEqual(f32_at(self.raw, a), v, places=6, msg=hex(a))
+        self.assertEqual(f64_at(self.raw, 0xA5D3B0), 0.33)
+        self.assertEqual(f32_at(self.raw, 0xA5E66C), 2.0 ** -24)
+
+    def test_template_heads_and_tag_table_in_binary(self) -> None:
+        import riffer_guitar_model as m
+        rodata = self.raw[0xA5CE00:0xA5D300]
+        for p, recs in m.TEMPLATES.items():
+            for r in recs[4 if p == 4 else 0:]:   # pattern 4 starts with immediate-coded records
+                self.assertIn(struct.pack("<4i", *r[:4]), rodata, (p, r))
+        tags = [b"Normal", b"Tie", b"Slide", b"Ratchet", b"PalmMute", b"AccentPalm", b"Open", b"Lead",
+                b"Ghost", b"Hybrid"]
+        for addr, tag in zip((0xA5E725, 0xA5E760, 0xA5E75A, 0xA5E752, 0xA5E77C, 0xA5E785, 0xA4662A,
+                              0xA58ACC, 0xA5E790, 0xA3192A), tags):
+            self.assertEqual(self.raw[addr:addr + len(tag) + 1], tag + b"\0")
+        self.assertEqual(tuple(t.decode() for t in tags), m.TAGS)
+
+    def test_live_guitar_end_to_end(self) -> None:
+        rc, outp = self._replay()
+        self.assertEqual(rc, 0, outp)
+        self.assertIn("end_to_end=62/62", outp)
+        self.assertIn("render_calls=1142", outp)
+
+    def test_guitar_discriminates(self) -> None:
+        import riffer_guitar_model as m
+        orig_render, orig_vary = m.render, m.vary
+        mutations = {
+            "REPITCH": tuple(reversed(m.REPITCH)),
+            "dedupe_last": lambda rs: rs,
+            "extras": lambda st, rs, g: rs,
+            "filter_template": lambda st, t, g: list(t),
+            "vary": lambda st, rs, g: orig_vary(st, rs, g)[:-1],
+            "lroundf": lambda x: int(float(x)),
+        }
+        for name, value in mutations.items():
+            saved = getattr(m, name)
+            setattr(m, name, value)
+            try:
+                self.assertNotEqual(self._replay()[0], 0, name)
+            finally:
+                setattr(m, name, saved)
+        self.assertIs(m.render, orig_render)
+
+
 class LeadArpsTests(unittest.TestCase):
     """Lead Arps 0x8c2fb0, stage 1: arp mode and sub-variant selection."""
 
