@@ -732,10 +732,43 @@ Evidence: [`probe_hook.gdb.py`](probe_hook.gdb.py) captures each renderer call. 
 
 At Hook's preset (`d = 0.68`, f2c 0.78, f30 0.32, f34 0.82, flags `+0x6b..+0x6e` = 1,1,0,1), several branches can never fire: ratchet, the `+0x6c` side draws, ±7, ±2 steps and the pickup. They are modelled from the decompile and statically checked, but not exercised.
 
+### Lead Arps `0x8c2fb0` — stage 1: mode selection (RUNTIME VERIFIED, bit-exact)
+`0x8c2fb0(track, style, mt, scale notes)` first prepares its inputs:
+- loop steps `N = round(total/step)` (32 for the 8.0/0.25 defaults), half `max(1, N/2)`
+- the root (`style +0x08`) clamped into the range and snapped to the nearest scale note
+
+It then builds nine float32 weights from the style knobs: `d = +0x28` density, `a = +0x2c`, `b = +0x30`, `c = +0x34`.
+
+```
+a·.08+.10  c·.05+.12  (1−a)·.10+.13  c·.08+.10  d·.12+.07  (1−d)·.14+.12  b·.06+.08  d·.06+.10  .14·d+.08
+```
+
+`0x8d61a0` picks the mode with one `generate_canonical<float>` (a single 32-bit MT draw). It returns the first index whose running sum is at least u·Σw. A second float roll sets the sub-variant:
+
+| Mode | Sub-variant |
+|---|---|
+| 0 | u ≥ .5 → 4, else 0 |
+| 1 | u < .5 → 2, else 0 |
+| 2 | u ≥ .55 → 2, else 1 |
+| 3 | u < .55 → 6, else 3 |
+| 4 | u < .2d+.55 → 8, else 4 |
+| 5 | u < .5 → 7, else 2 |
+| 6 | u ≥ .55 → 3, else 1 |
+| 7 | u ≥ .55 → 5, else 3 |
+| 8 | weighted pick {.25,.25,.13,.12,.25} into `{4,9,1,6,8}` |
+
+Modes 0–7 then dispatch through `0xa5d500`. Each mode body combines rhythm and contour primitives (`0x8d63b0`, `0x8d64d0`, `0x8d65c0`, `0x8d6b90`, `0x8d6c80`, `0x8d6ee0`) into segment lists with `0x8d66b0`/`0x8d6d60`. Further passes and three render calls follow: `0x8d58c0`, `0x8d5f50`, `0x8d4170`, then sorting with `0x8d8cd0`/`0x8d8a50`.
+
+Evidence: [`probe_lead_arps.gdb.py`](probe_lead_arps.gdb.py) records the style, the full MT state, the scale notes, the mode and sub-variant with the MT index at the first phrase-loop pass, and the committed notes (Lead/Slide/Ratchet). [`riffer_lead_arps_model.py`](riffer_lead_arps_model.py) reproduces mode, sub-variant and MT position for all 36 captured calls (`evidence/lead_arps_calls.jsonl`, 544 notes).
+
+At the Lead Arps preset (d 0.78, a 0.74, b 0.45, c 0.62), the captures were mode 4 in 34 of 36 calls, with one call each of modes 3 and 5.
+
+OPEN: the phrase builder and renderer after the mode dispatch, which is about 5,000 decompiled lines.
+
 ### Confidence
 - VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Still open are the Guitar, Lead Arps and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed up to the mode selection (see **Lead Arps**). Still open are its phrase builder, plus the Guitar and Bass Hooks algorithms (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
@@ -769,7 +802,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **84/84** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **87/87** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
