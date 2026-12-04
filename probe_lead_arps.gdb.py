@@ -7,6 +7,11 @@ Same harness as probe_ui_config.gdb.py. Per call it records
           ([rsp+0x1a0], jump table 0xa5d500) and sub-variant ([rsp+0x150])
           plus the MT index, i.e. everything 0x8d61a0 and the per-mode roll
           consumed
+  stages: every pass of the rhythm stage -- the candidate cell lists
+          ([rsp+0xf0], vector of 12-byte {start, len, value} vectors) and
+          the picked index (0x8c43ed), rhythm A after the clip (0x8c4aeb,
+          [rsp+0x2a8]) and rhythm B after the sub-variant switch (0x8c4d00,
+          [rsp+0xf0]), each with the MT index
   notes : after the call returns to 0x8a8410 (0x8a96da) the committed note
           list (packed notes proc+0x218 + attribute records 0x2029a58[proc+8])
           and the final MT index
@@ -82,6 +87,25 @@ def mode():
     c["mt_index_mode"] = q(c["mt_ptr"] + 0x1380)
 
 
+def stage(name, vec_off, reg_idx=None):
+    def f():
+        c = st["cur"]
+        if c is None:
+            return
+        sp = reg("rsp")
+        rec = {"at": name, "mt_index": q(c["mt_ptr"] + 0x1380),
+               "half": struct.unpack("<i", rd(sp + 0x1B4, 4))[0]}
+        if name == "cands":
+            b, e = q(sp + vec_off), q(sp + vec_off + 8)
+            rec["cands"] = [rd(q(v), q(v + 8) - q(v)).hex() for v in range(b, e, 0x18)]
+            rec["idx"] = reg("rax") & 0xFFFFFFFF
+        else:
+            b, e = q(sp + vec_off), q(sp + vec_off + 8)
+            rec["cells"] = rd(b, e - b).hex()
+        c.setdefault("stages", []).append(rec)
+    return f
+
+
 def done():
     c = st["cur"]
     if c is None:
@@ -108,6 +132,9 @@ def done():
 
 BP(0x8C2FB0, entry)
 BP(0x8C3FA7, mode)
+BP(0x8C43ED, stage("cands", 0xF0))
+BP(0x8C4AEB, stage("rhythm_a", 0x2A8))
+BP(0x8C4D00, stage("rhythm_b", 0xF0))
 BP(0x8A96DA, done)
 gdb.events.exited.connect(lambda e: out.close())
 gdb.execute("continue")

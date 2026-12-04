@@ -19,6 +19,7 @@ import sys
 import numpy as np
 
 from riffer_hook_model import MT
+from riffer_swing_fill_model import uniform_int
 
 f32 = np.float32
 TWO32 = f32(4294967296.0)
@@ -75,8 +76,102 @@ def select_mode(style: bytes, g: MT) -> tuple[int, int]:
     return mode, sub
 
 
+# ------------------------------------------------------------ stage 2: rhythm
+_RAW = None
+
+
+def _raw() -> bytes:
+    global _RAW
+    if _RAW is None:
+        _RAW = open("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4", "rb").read()
+    return _RAW
+
+
+# rhythm-cell tables {start, len, f32 value}, (short <= 8 half-steps, long otherwise): (addr, size)
+CELL_TABLES = {
+    "P1": ((0xA5DBDC, 0x3C), (0xA5DC18, 0x78)),   # 0x8d63b0
+    "P2": ((0xA5DC90, 0x24), (0xA5DCB4, 0x54)),   # 0x8d64d0
+    "P3": ((0xA5DD08, 0x30), (0xA5DD38, 0x48)),   # 0x8d65c0
+    "P4": ((0xA5DD80, 0x24), (0xA5DDA4, 0x54)),   # 0x8d6b90
+    "P5": ((0xA5DDF8, 0x24), (0xA5DE1C, 0x3C)),   # 0x8d6c80
+    "P6": ((0xA5DE58, 0x30), (0xA5DE88, 0x60)),   # 0x8d6ee0
+    "P7": ((0xA5DFA8, 0x48), (0xA5DFF0, 0x84)),   # 0x8d6fe0
+    "T6": ((0xA5DEE8, 0x3C), (0xA5DF24, 0x84)),   # mode 6, inline
+}
+
+
+def cells_from(b: bytes) -> list[tuple]:
+    return [struct.unpack_from("<iiI", b, o) for o in range(0, len(b), 12)]
+
+
+def clip(cells: list[tuple], half: int) -> list[tuple]:
+    """0x8d58c0: drop cells starting at or after `half`, clamp lengths, stable-sort by start."""
+    out = []
+    for start, length, val in cells:
+        s = max(start, 0)
+        if s <= half and half - s != 0:
+            out.append((s, max(min(length, half - s), 1), val))
+    return sorted(out, key=lambda c: c[0])
+
+
+def prim(name: str, half: int) -> list[tuple]:
+    addr, size = CELL_TABLES[name][0 if half < 9 else 1]
+    return clip(cells_from(_raw()[addr:addr + size]), half)
+
+
+def shift(cells: list[tuple], k: int, half: int) -> list[tuple]:
+    """0x8d6d60."""
+    return clip([(s + k, l, v) for s, l, v in cells], half)
+
+
+def candidates(mode: int, half: int) -> list[list[tuple]]:
+    P = lambda n: prim(n, half)
+    return {0: lambda: [P("P1"), P("P2"), P("P3")],
+            1: lambda: [P("P2"), P("P4"), P("P5")],
+            2: lambda: [P("P5"), shift(P("P5"), 1, half), P("P2")],
+            3: lambda: [P("P4"), P("P2")],
+            4: lambda: [P("P6"), P("P3")],
+            5: lambda: [P("P5"), shift(P("P5"), 2, half)],
+            6: lambda: [P("T6"), P("P5")],
+            7: lambda: [P("P1"), P("P2"), P("P5")]}.get(mode, lambda: [P("P3"), P("P6"), P("P4")])()
+
+
+def rhythms(style: bytes, mode: int, sub: int, half: int, g: MT):
+    """0x8c43ae..0x8c4d00: candidate pick, thinning/extension, variation, clip; rhythm B."""
+    d, a, _b, c = (f32(x) for x in struct.unpack_from("<4f", style, 0x28))
+    cands = candidates(mode, half)
+    idx = uniform_int(g, 0, len(cands) - 1) if cands else 0
+    cells = list(cands[idx]) if cands else []
+    if a >= f32(0.35) or len(cells) < 5:
+        if a > f32(0.8) and half > 7:
+            cells += prim("P7", half)
+    else:
+        cells = cells[0::2]
+    if c > f32(0.65):
+        t = min(max(d, f32(0.0)), f32(1.0))
+        if ucanon_f(g) < t:
+            cells = shift(cells, 1, half)
+    A = clip(cells, half)
+    if sub == 1:
+        B = prim("P7", half)
+    elif sub == 2:
+        B = shift(A, 1, half)
+    elif sub == 5:
+        B = prim("P2", half) if a <= f32(0.5) else prim("P7", half)
+    elif sub == 6:
+        B = prim("P4", half)
+    elif sub == 8:
+        B = prim("P6", half)
+    elif sub == 9:
+        B = prim("P3", half)
+    else:
+        B = list(A) if A else prim("P2", half)
+    return cands, idx, A, B
+
+
 def check(path: str) -> int:
     fails, n, seen = [], 0, {}
+    n_stage = 0
     for i, line in enumerate(open(path)):
         r = json.loads(line)
         if r.get("bp") != "lead_arps" or "mode" not in r:
@@ -89,7 +184,24 @@ def check(path: str) -> int:
         seen[got] = seen.get(got, 0) + 1
         if got != want or g.i != r["mt_index_mode"]:
             fails.append(f"#{i}: (mode, sub) {got} model {want}; MT index {r['mt_index_mode']} model {g.i}")
-    print(f"lead_arps_calls={n} modes={dict(sorted(seen.items()))} failures={len(fails)}")
+            continue
+        stages = r.get("stages", [])
+        if stages:
+            sa = {x["at"]: x for x in stages[:3]}
+            half = sa["cands"]["half"]
+            cands, idx, A, B = rhythms(bytes.fromhex(r["style"]), *got, half, g)
+            n_stage += 1
+            gc = [cells_from(bytes.fromhex(h)) for h in sa["cands"]["cands"]]
+            if gc != cands or sa["cands"]["idx"] != idx:
+                fails.append(f"#{i}: mode {got} candidates/idx differ (idx {sa['cands']['idx']} model {idx})")
+            elif cells_from(bytes.fromhex(sa["rhythm_a"]["cells"])) != A:
+                fails.append(f"#{i}: mode {got} rhythm A differs")
+            elif "rhythm_b" in sa and cells_from(bytes.fromhex(sa["rhythm_b"]["cells"])) != B:
+                fails.append(f"#{i}: mode {got} rhythm B differs")
+            elif sa["rhythm_a"]["mt_index"] != g.i:
+                fails.append(f"#{i}: MT index after rhythm A {sa['rhythm_a']['mt_index']} model {g.i}")
+    print(f"lead_arps_calls={n} rhythm_stage_checked={n_stage} modes={dict(sorted(seen.items()))} "
+          f"failures={len(fails)}")
     for f in fails[:20]:
         print("  FAIL", f)
     return 1 if fails or not n else 0
