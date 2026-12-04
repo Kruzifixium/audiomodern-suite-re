@@ -900,10 +900,54 @@ At the preset (d 0.64, a 0.76, b 0.34, c 0.58, flags `+0x6b..+0x6e` = 1,1,0,1) t
 - the `+0x68` legato branch
 - the inline ratchet path `0x8c0efc` (d > 0.68), which raises `NotImplementedError` in the model
 
+### Bass Hooks `0x984150` — verified pattern/scale/event layer (2026-12-04)
+
+The visible Bass Hooks case does **not** use the wrapper MT19937 for its internal pattern generation. The dedicated engine at `0x984150` has its own SplitMix64 state seeded from style `+0x4c`. This section deliberately covers only parts that are independently verified; the later per-note pitch mutation/filter stage is still open.
+
+**Verified RNG.** The engine uses the standard SplitMix64 finalizer:
+
+- state starts from `uint32(style +0x4c)` widened to 64 bits
+- density selection uses `state = seed + 0x3c6ef372fe94f82a`
+- pattern selection uses the density-selection state plus one `0x9e3779b97f4a7c15` step
+- finalizer: `x ^= x>>30; x *= 0xbf58476d1ce4e5b9; x ^= x>>27; x *= 0x94d049bb133111eb; x ^= x>>31`
+
+This is proven against the binary and the frozen runtime captures; the earlier MT19937 attribution for Bass Hooks was stale.
+
+**Density/profile selection.** The density input is `style +0x20` (not `+0x28`). It is clamped to `0..1` and selects one of three static ID lists:
+
+| Density | IDs |
+|---|---|
+| `< 0.35` | `1, 5, 10, 9, 13` |
+| `0.35 .. 0.72` | `2, 3, 7, 8, 11, 12` |
+| `> 0.72` | `3, 4, 6, 7, 11` |
+
+The random index is `splitmix64(seed + 0x3c6ef372fe94f82a) % len(ids)`. Boundary semantics are exact: `0.35` and `0.72` stay in the middle bucket.
+
+**Pattern bank.** `0x202eea0` points to a 52-record bank: 13 profile IDs × 4 records, each record 0x20 bytes with two pattern-string pointers at `+0x10/+0x18`. The live bank is frozen in `evidence/bass_profile_bank.json`; all 52 records were dumped from the running process, not inferred from output.
+
+With the normal negative request selector (`request +0x10 < 0`), the record index is `splitmix64(seed + DELTA + GAMMA) % 4`. A non-negative selector takes `selector % 4` directly.
+
+**Pattern parser `0x98e620`.** The parser clamps the string length to 16 and accepts exactly `O/X/Y/o/x`. It converts each source index to `index * 0.25`, snaps with the C/C++ `round()` function to the normalized grid, clamps to `[0, 4-grid]`, then stable-sorts and merges duplicate onsets. Flags are exact: `X/O` set the strong bit, `o/O` set the accent/open bit, while `Y` is a valid onset with neither flag. The raw fourth 32-bit field is derived from the source record and is intentionally not given a semantic name yet.
+
+**Timing grid.** Entry normalization chooses the nearest of `{1.0, 0.5, 0.25, 0.125}` with the same tie behavior as the binary; the parser then calls `round@plt` on `onset/grid`.
+
+**Scale table.** `0x202eec0` contains 68 outer slots; slot 0 is unused and 67 live vectors are initialized in the engine's static construction block. `style +0x04` selects the scale index; valid values are `1..67`, with invalid/zero input falling back to 1. The frozen table is stored in `evidence/bass_scale_sets.json`. The model converts the selected pitch-class set into an inclusive MIDI candidate pool over the normalized `[low,high]` range, using the high endpoint as the pitch-class reference. The base-note pass chooses the degree-0 candidate nearest to the 30%-range target. These scale/base-pool rules are decompile-verified and covered by model tests; full per-note Bass pitch mutation remains open.
+
+**Engine event contract.** Bass Hooks internally builds 72-byte records (9×8-byte slots) and exports the first 56 bytes. In the shared dispatcher those seven 8-byte fields map to the common note record as follows: event[0]=start, event[1]=duration, event[2].low32=pitch, event[3].low32=style metadata, event[3].high32=tag ID, event[4].byte0=1, event[4].byte1=variation/accent flag, event[4].high32=0, event[5].low32=`round(start*4)`. The later renderer computes velocity. Tag ID 2 is observed in the runtime/UI captures as `Slide`; other tag IDs remain conservatively unnamed until their table is independently resolved.
+
+The 10 canonical runtime captures in `evidence/bass_hooks_calls.jsonl` show that the selected pattern is then subject to a later `filter + mutate + add` stage: some pattern onsets are dropped, and extra onsets are inserted. That later stage is decompiled but not yet independently bit-exact.
+
+**Evidence/model:**
+- `evidence/bass_hooks_calls.jsonl` — 10 real runtime Bass Hooks calls with the exported 56-byte events
+- `evidence/bass_profile_bank.json` — frozen 52-record pattern bank
+- `evidence/bass_scale_sets.json` — frozen 67 live scale vectors
+- `riffer_bass_hooks_pattern.py` — deterministic RNG/pattern/scale model
+- `test_bass_hooks_pattern.py` — 14 independent tests, all green
+
 ### Confidence
-- VERIFIED: the routing table, the live style → algorithm map, and both engines end to end from the request to Riffer ticks.
+- VERIFIED: routing, dedicated SplitMix64 RNG, density/profile selection, 52-record pattern bank, pattern parser including `Y`, 67 scale vectors, base pitch-pool construction, and the 72→56-byte engine event contract.
 - INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the engines' error statuses 2–6 and the explicit family/pattern/gate inputs are modelled from the decompile but never exercised, since Riffer always passes 0. Hook is closed (see **Hook renderer**). Lead Arps is closed end to end (see **Lead Arps**). Guitar is closed too (see **Guitar**). Still open is the Bass Hooks algorithm (MT19937-based, `0x8be220`/`0x8c2fb0`/in place) and the variation range (only the per-style constants 0.35/0.25 were seen).
+- OPEN: the post-pattern filter/mutation/add stage, complete per-note pitch mutation, all tag-table semantics, branch-forced variation cases, and final wrapper parity.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
