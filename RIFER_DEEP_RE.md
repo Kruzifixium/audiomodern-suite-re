@@ -481,13 +481,58 @@ Default live state observed: `cfg+0x20 = 0.25`, `+0x44 = +0x48 = 0.72`, `+0x5c =
 
 ### Confidence
 - VERIFIED: the formulas above, record field sources, units/tick conversion, the style-independence of the constants, and the role of `0x8e9550`.
+- VERIFIED (2026-12-04): the UI sources of the cfg fields. Only key, scale, range and loop length are user-driven, and the rest are Pulse preset constants (see **UI state → StepSequencer config**).
 - INFERRED: the names "accent" (`desc+0x08`, `cfg+0x44`) and "tie" (`desc+0x09`) are interpretations of the measured behaviour (velocity bonus and longer gate respectively); "repeat/ratchet" for `desc+0x0c` matches the observed sub-step subdivision.
-- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; the UI controls behind the cfg fields; and final ALSA byte-level parity (MIDI drag-and-drop/export is locked in the unlicensed build, so no native export comparison was possible).
+- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; and final ALSA byte-level parity (MIDI drag-and-drop/export is locked in the unlicensed build, so no native export comparison was possible).
+
+## UI state → StepSequencer config — 2026-12-04
+
+Question: which visible controls drive the generator config read by `0x8e6250`/`0x8e7290`? Answer: only **key, scale, note range and loop length**. Every shaping field (`+0x28..+0x6f`) is a constant of the **Pulse** style preset, and no knob changes it.
+
+### Call chain (STATIC VERIFIED, RUNTIME CONFIRMED)
+- INSTANT ("Instant Random") draws one style name for each of the 6 tracks and calls `0x8a7dc0` from `0x8a7606`. Runtime: 6 style-object constructions per press, with names drawn from Pulse/Hook/Guitar/Lead Arps/Bass Hooks/Neon Drive/Rubycon Loop, and a note range redrawn for each track.
+- `0x8a7dc0` builds the style object. It reads these processor fields:
+  - note range: packed low/high at `+0x910`
+  - key pitch class: `+0x8a9`
+  - scale id: `+0x8aa`
+  - loop start/end: `+0x74d`/`+0x74e`
+  It then dispatches to the per-style handler through `0xa5d48c`. Pulse's handler is `0x8a816f`.
+- `0x8a8410` dispatches on the style id through `0xa5d4ac`. **Only id 0 (Pulse) reaches `0x8a8c64`.** That case copies the style object into the generator config, hard-codes `+0x54 = 0` and `+0x58 = 5`, runs `0x8e4960` and calls `0x8e4ae0` with the StepSequencer vtable `0x1ff89d8`. The other styles use other algorithm cases.
+- Runtime: the center CREATE/generate button regenerated the whole grid without one `0x8e4ae0` call. The StepSequencer path is reached through INSTANT tracks that land on Pulse.
+
+### Field sources (cfg offset ← source)
+| cfg | value | source |
+|---|---|---|
+| `+0x00` | root note | key pitch class placed inside `[lo, hi]` near the midpoint (`0x8a7ea3..0x8a7f77`). Examples: C, 48..84 → 60; D, 50..68 → 50; A, 36..60 → 57 |
+| `+0x04` | scale class | `0xa5e624[ui_scale − 2]`, default 9 when out of range. UI ids: Chromatic 1→9, Blues 2→8, Major 3→0, Minor 4→1, Dorian 5→4, Mixolydian 6→6, Phrygian 7→5 |
+| `+0x08/+0x0c` | note range low/high | processor `+0x910`, clamped to 0..127. INSTANT redraws it per track |
+| `+0x10` | range-width class | width < 13 → 0, < 25 → 1, < 44 → 2, otherwise 3 |
+| `+0x18` | total length | 8.0 beats |
+| `+0x20` | step length | `8.0 / (loop_end − loop_start + 1)`: EDIT "1 ↔ 32" gives 0.25 and "1 ↔ 20" gives 0.4 |
+| `+0x28` | density | style table `0xa5ec70[0] = 0.6` |
+| `+0x2c..+0x4c` | 0.7, 0.85, 0.14, 0.82, 0.78, 0.55, 0.72, 0.72, 0.82 | Pulse preset `0xa5cde0/0xa5cdf0/0xa5ce00/0xa5ce10`, then the clamps in the common tail `0x8a82a6` |
+| `+0x50` | swing input = 0 | Pulse preset. The UI **SWING** knob is not copied here (19% in the UI still gave 0) |
+| `+0x58` | factory profile 5 | hard-coded at `0x8a8d1f` |
+| `+0x5c/+0x60/+0x64/+0x68` | 96 / 8 / 14 / 1 | Pulse preset (`0x8a8192`, `0x8a81a0`, the tail `mov eax,8`, and the init table `0xa5cd60[3]`) |
+| `+0x6c..+0x6f` | 1, 1, 1, 0 | Pulse bytes at style `+0x69/+0x6a/+0x6b/+0x6e`. Ties are enabled (`+0x6e`) and repeats are disabled (`+0x6f`) |
+| `+0x70` | seed | drawn per call |
+
+Probe [`probe_ui_config.gdb.py`](probe_ui_config.gdb.py) records each style construction and each generator config while the UI is driven on a private Xvfb display. The model [`riffer_ui_config_model.py`](riffer_ui_config_model.py) rebuilds `cfg +0x00..+0x6f` from the style record.
+
+Evidence: `evidence/ui_config_instant.jsonl` (38 Pulse generations).
+- Coverage: keys C/D/F#/A, seven scales, loop lengths 32 and 20, range classes 1–3.
+- Result: 0 byte mismatches.
+- Mutation check: the replay fails if the total length, the scale table, the root rule, the width classes or the style density is changed.
+
+### Confidence
+- VERIFIED: the field sources above, that only Pulse uses the StepSequencer, and that the UI swing knob does not feed `cfg+0x50`.
+- INFERRED: that the "1 ↔ N" loop control in EDIT is the source of `+0x74d/+0x74e` (observed for the selected riff); the label "density" for `+0x28`.
+- OPEN: where the UI swing and FILL values are applied, which must be outside this generator; and what the remaining style handlers write for the non-StepSequencer algorithms.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
-3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. Remaining sub-item: the UI names of config `+0x28/+0x44/+0x48/+0x5c/+0x60/+0x64/+0x68` are not yet tied to visible controls.
+3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
 4. Exact postprocessing of ghost/root fill and Smart Randomization lanes.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
@@ -516,7 +561,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **59/59** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **67/67** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 
