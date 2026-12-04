@@ -962,12 +962,100 @@ The exact meaning of the probability thresholds and the conditions selecting the
 - repeated SplitMix64 finalizer at `0x9856f1` / `0x985a20`
 - `memmove` removal path at `0x985776`
 
-**Confidence:** VERIFIED structurally from the binary; runtime bit-exact parity of this sub-stage remains OPEN.
+**Confidence:** VERIFIED structurally from the binary; runtime bit-exact parity of this sub-stage remains OPEN. *(Superseded by the next section, which closes it at RUNTIME level.)*
+
+### Bass Hooks engine `0x984150` end to end (RUNTIME VERIFIED, bit-exact, 2026-12-04)
+
+[`riffer_bass_hooks_model.py`](riffer_bass_hooks_model.py) `engine(request, config, config_vec)` reproduces the engine from the raw blocks (RDX = request 0x50 bytes, RCX = config 0x30 bytes plus its 0x18-byte range vector at `+0x20/+0x28`) to the exported 0x38-byte events at `out +0x68/+0x70`. It reuses the pattern bank, scale sets and parser of `riffer_bass_hooks_pattern.py`.
+
+**Corrections to the section above.** The scale pool's pitch-class reference is the root `request +0x00` (clamped 0..127), not the high endpoint; the two agree only when `high ≡ root (mod 12)`. The variant selector is `config +0x10`. Velocity is set by the engine (`+0x14`), not by a later renderer. `+0x18` is `request +0x40` clamped to 1..16, and `+0x1c` is the onset's accent flag, or 2 for a slide.
+
+**Request fields** (float fields clamped to 0..1):
+
+| Offset | Meaning |
+|---|---|
+| `+0x00` | root |
+| `+0x04` | scale index |
+| `+0x08/+0x0c` | low/high (sorted, clamped) |
+| `+0x10` | length in beats: `max(1/16, round(len·16)/16)`; non-normal → 8 |
+| `+0x18` | grid, snapped to {1, ½, ¼, ⅛}; invalid → ¼ |
+| `+0x20` | density *d* |
+| `+0x24/+0x28/+0x2c/+0x30` | four controls *a, b, c, e* |
+| `+0x34` | length factor |
+| `+0x38` | base velocity (<2 → 1, ≤127) |
+| `+0x3c` | velocity spread *r* (0..126) |
+| `+0x40` | `+0x18` value (1..16) |
+| `+0x44` | legato byte |
+| `+0x45` | slide byte |
+| `+0x46` | bend byte |
+| `+0x47/+0x48` | post-stage bytes (OPEN) |
+| `+0x4c` | seed |
+
+**Config fields:**
+
+| Offset | Meaning |
+|---|---|
+| `+0x00` | profile override (0 = by density) |
+| `+0x04` | merge/variation probability *p* |
+| `+0x08/+0x0c` | two clamped controls |
+| `+0x10` | variant selector (<0 = draw) |
+| `+0x14` | pick-up enable byte |
+| `+0x18` | range-cap weight |
+| `+0x20` | vector of {start, length, pitch cap} ranges |
+
+**RNG.** There is one SplitMix64 state, *S₀ = seed + γ*. A draw is *S += γ* followed by `mix(S)`. A unit draw is `(mix >> 11)·2⁻⁵³`. Density selection *sets* `S = seed + 2γ`. Several sites peek at *S+2γ* or *S+3γ* without storing it: the thinning scores, the shift index, the pick-up index, the bend pair and the e28 leap. Exception: the bar ≥2 leap pick **keeps** *S+2γ* (asm `0x987f92..0x987fdb`, stored at `0x9880f2`). Floats are compared in float32 exactly where the asm uses `ucomiss`: density 0.35/0.72/0.3, *a* 0.55, *c* 0.55, and the pick-up probability `(d−0.7f)·0.65f`.
+
+**Profiles.** The pointer table VA `0x2016c08` holds 13 structs, dumped live. Each has *d0* (length scale), *d1* (slide probability), *d2*, *d3* (bend probability), a flag byte (record `+0x39`), and two interval sequences `+0x28` (even bars) and `+0x40` (odd bars) in semitones. Unknown ids fall back to VA `0x202ea80`, which is the id-3 struct.
+
+**Per bar *k*** (loop while `4k < total − 1e-9`):
+
+1. **Patterns.** Parse A and B.
+   - Even bars use A; an empty A gives {0, strong}.
+   - Odd bars merge: drop each A onset absent from B with probability *p*. Then, for each B onset, draw once: if the onset is present, copy B's flags with probability *p*; otherwise append it with probability *p*. Sort. An empty result gives {0.5, strong}.
+2. **Thinning.** The target is `lround(n·(0.18d + (0.72a + 0.45)))`, set to `floor(4/grid)` if it exceeds that, and `<2 → 1`. While over target, remove the entry with the minimum score over j ≥ 1. The score is `(on-beat ? w+1.5 : 1.25c+w) + 0.5·accent + 0.35·u(S+jγ)`, where w = 5 if strong, else 1 (VA `0xa63390`). *S* advances by (n−1)γ.
+3. **Fill.** While under target, pick a uniform grid slot not yet present. If *c* > 0.55f, prefer slots with fractional beat in (0.2, 0.95) (a second draw). The new entry is strong iff it falls on an even beat.
+4. **Shifts** (k ≥ 2). Repeat `floor(2·(0.75d+0.25)·b) + 1` times: with probability `(0.75d+0.25)·b`, move entry 1+`mix(S+2γ) % (n−1)` by ±grid (sign from the next draw). The move happens only if the new onset is in [0, 4) and free.
+5. **Pick-up** (d > 0.72f, grid ≥ ¼, config `+0x14` set, *a* > 0.55f). With probability `(d−0.7f)·0.65f`, add one free `onset − 1/8` copy. Then sort.
+6. **Range drops** (config vector non-empty and weight > 0). A weak entry inside a range is dropped with probability `0.48·weight`.
+7. **Per event.** Pick the interval in this order:
+   - the profile sequence;
+   - odd bars only: bar 0's intervals, used with probability 1−*p*;
+   - k ≥ 2: the stored bar intervals, or with probability `(0.65d+0.2)·b` a leap from `{0,2,3,5,7,10,12,19}` (VA `0xa6469c`);
+   - event 0 forced to 0;
+   - on even beats, with probability `(0.82−0.22d)·cfg3`, replaced by 0 or 7 (0.76);
+   - low-density and odd-bar octave rules;
+   - a final `% 12` with probability `1 − clamp((0.7d+0.3)·cfg2 [+0.18 on odd bars])`.
+
+   Intervals 1–2, 3–4 and 10–11 snap to the scale's nearest second, third and seventh. Pitch is the pool note nearest to base + interval, with ties going low on even bars and high on odd bars; then clamped to the range. Velocity:
+   - is `base ± spread` (`mix % (2r+1)`);
+   - strong and on-beat events get an accent (probability `0.65e+0.35`, +`lround(20e)`);
+   - unaccented off-beat events lose `lround(5c)`.
+
+   A slide (if enabled, interval > 1 semitone, probability `d1·(0.75d+0.25)`) sets `+0x1c = 2`, `+0x30 = 1` and `+0x34 = previous pitch`. A bend (if enabled, probability `d3·(0.8d+0.2)`) sets `+0x2c = ±50/±100`. The first bar of each parity stores its intervals for later bars.
+
+**Post.**
+- Sort by (onset, `+0x24`) and keep the first of equal onsets.
+- Length is `min(cap, gap to next onset)`. The cap is the grid, 1.5·grid, 2·grid or the gap, chosen by accent and profile flag. Multiply by `clamp(d0·len_factor·0.82 + 0.18, 0.1, 1)`, round to 1/16 (minimum 1/16) and fit to the total. Legato cuts the length at the next onset.
+- Export clamps pitch, velocity (1..127) and `+0x18` (1..16), and re-rounds onset and length.
+
+**Runtime evidence.** [`probe_bass_engine.gdb.py`](probe_bass_engine.gdb.py) captures every stored RNG state (hardware watchpoint on the engine's `[rsp]`), the A/B parses, the sort inputs (per-bar lists at `0x987548`, odd merges at `0x985d36`) and the exported events. `RIFFER_BASS_OVERRIDE` patches request/config fields at entry; the recorded blocks are the patched ones.
+
+| File | Content |
+|---|---|
+| `evidence/bass_engine_calls.jsonl` | 32 UI captures (INSTANT, 2 bars) |
+| `evidence/bass_engine_overrides.jsonl` | 67 override captures (`evidence/bass_engine_patches.json`: 3–8 bars, densities 0.1–0.95, grids ⅛–½, scales 1/4/7/20, profile/variant overrides, slide/bend/legato/spread off) plus the live profile and scale tables |
+
+`deep_re_verify.BassHooksEngineTests`:
+- end to end 99/99 bit-exact (padding bytes `+0x22/+0x23/+0x31..+0x33` masked);
+- per-bar onset lists 322/322;
+- final RNG state 99/99;
+- constants and live tables checked against the binary;
+- six mutations each break the replay.
 
 ### Confidence
-- VERIFIED: routing, dedicated SplitMix64 RNG, density/profile selection, 52-record pattern bank, pattern parser including `Y`, 67 scale vectors, base pitch-pool construction, and the 72→56-byte engine event contract.
-- INFERRED: that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: exact probabilistic semantics inside the post-pattern mutation/removal stage, complete per-note pitch mutation, all tag-table semantics, branch-forced variation cases, and final wrapper parity.
+- VERIFIED (runtime, bit-exact): the whole Bass Hooks engine path above, including routing, the dedicated SplitMix64 RNG, profile/variant selection, the 52-record pattern bank, the parser including `Y`, 67 scale vectors, pitch pool and base note, the merge/thinning/fill/shift/pick-up stages, intervals, pitch, velocity, slide, bend, lengths and export.
+- INFERRED (decompile only; not reached by any capture): config range drops and pitch caps, empty-pattern defaults, the duplicate-onset rule for `+0x20 == 0` records, the even/odd pitch tie rule (no equidistant tie captured yet), and that "Bass" (id 5) never reaches case `0x8a9c00`.
+- OPEN: the post-loop stages behind request `+0x47`/`+0x48` (decompile `LAB_00a892b3` / `LAB_00a89b20`; the model raises `NotImplementedError`), plus final wrapper parity.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
