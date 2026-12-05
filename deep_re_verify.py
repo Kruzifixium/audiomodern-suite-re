@@ -500,6 +500,24 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("0x400fb0", handler)
         self.assertIn("0x543bc0", handler)
 
+    def test_native_combined_export_callback_path_static(self) -> None:
+        handler = "".join(disasm(0x5357C0, 0x535A30).lower().split())
+        combined = "".join(disasm(0x82F9A0, 0x82FF20).lower().split())
+
+        # The combined export command constructs a callable whose concrete
+        # thunk enters the multi-track exporter with mode=1.
+        self.assertIn("movrdi,qwordptr[rax+0x520]", handler)
+        self.assertIn("movedx,0x1", handler)
+        self.assertIn("jmp0x82f9a0", handler)
+
+        # Mode 1 transforms the six track slots conditionally before the
+        # final MidiFile writer boundary.
+        for off in (0x38, 0x40, 0x48, 0x50, 0x58, 0x60):
+            self.assertIn(f"movrdi,qwordptr[r14+0x{off:x}]", combined)
+            self.assertIn("cmpbyteptr[rdi+0x744],0x0", combined)
+        self.assertGreaterEqual(combined.count("call0x8baf80"), 6)
+        self.assertIn("call0x7f6230", combined)
+
     def test_native_midi_producer_chain_static(self) -> None:
         export_cb = disasm(0x82F6F0, 0x82F910).lower()
         transform = disasm(0x8BAF80, 0x8BB5D0).lower()

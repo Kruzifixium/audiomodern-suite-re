@@ -430,6 +430,23 @@ The UI command handler for the combined “Export all riffs as MIDI” action is
 - VERIFIED STATIC: handler reaches the export helper chain.
 - OPEN: fixed-seed runtime capture from this command handler through 0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230.
 
+### Combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 — STATIC VERIFIED (2026-12-05)
+
+The combined “Export all riffs as MIDI” command now has a concrete callback bridge into the multi-track exporter.
+
+**Callback bridge**
+- 0x5357c0 installs a local callable whose concrete thunk is 0x5359e0.
+- 0x5359e0 loads the export object from this + 0x520, sets EDX = 1, and jumps directly to 0x82f9a0.
+- 0x82f9a0 is the multi-track export mode. In mode=1 it conditionally invokes 0x8baf80 for six track slots at +0x38, +0x40, +0x48, +0x50, +0x58, and +0x60, each gated by the track byte at +0x744.
+- The same callback path reaches the native MidiFile writer boundary at 0x7f6230.
+- This distinguishes the combined exporter from 0x82f6f0, whose EDX mode selects a single track via r14 + 8*index + 0x38.
+
+**Confidence boundary**
+- VERIFIED STATIC: 0x5357c0 -> 0x5359e0 -> 0x82f9a0.
+- VERIFIED STATIC: mode 1 selects the six-track export path.
+- VERIFIED STATIC: six conditional 0x8baf80 transforms precede the 0x7f6230 writer boundary.
+- OPEN: fixed-seed runtime capture of this exact combined callback path and reconciliation with evidence/native_export_all.mid.
+
 ### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
 
 The remaining generator-to-MIDI boundary is now narrowed to a concrete native export transformation chain.
