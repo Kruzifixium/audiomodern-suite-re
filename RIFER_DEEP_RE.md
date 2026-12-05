@@ -1086,23 +1086,26 @@ Evidence is frozen in evidence/bass_engine_post_a.jsonl and evidence/bass_engine
 
 ## License gate / controlled runtime unlock test — 2026-12-05
 
-The unlicensed Riffer build exposes a persistent license-manager state byte and the UI gates use that byte directly. This was analyzed only for the local reference instance; the shipped binary was **not modified** and no online license service was forged.
+The unlicensed Riffer build exposes a persistent license-manager state byte and the UI gates use that byte directly. This was analyzed for the local reference instance only; no online license service was forged. The local RE reference binary is now intentionally patched for ongoing analysis, with the pristine original preserved as `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`.
 
 ### Static layout (VERIFIED)
 - License manager global object: `0x2021e90`.
 - Active-state field: `object +0x10`, i.e. `0x2021ea0`.
-- Initialization clears the byte (`mov byte ptr [rbx+0x10], 0`) and later stores the result of the license-validation path at `0x85cf60` (`mov byte ptr [rbx+0x10], al`).
+- Initialization clears the byte (`mov byte ptr [rbx+0x10], 0`) and later reaches `0x85cf60`, where the original instruction was `mov byte ptr [rbx+0x10], al`.
+- The local RE reference is intentionally patched at `0x85cf60`: original bytes `88 43 10` are replaced by `0c 01 90` (`or al, 1; nop`), preserving instruction length and the validation call while forcing the cached active state to 1.
 - The export/preset gate at `0x5357e0` reads `0x2021ea0` and branches to the locked path when it is zero.
 - The generic string/resource comparison helper around `0x3f0b20` was **not** patched globally because it is used beyond the license path.
 
 ### Runtime test (VERIFIED)
 `riffer_license_test_shim.c` builds `/tmp/riffer-license-test-shim.so` and, via `LD_PRELOAD`, reasserts `AMLicenseManager+0x10 = 1` only in the isolated test process. The log captured a real transition `before=0 → after=1`; the reference application otherwise resets the byte during initialization, confirming that the state is live rather than a static UI constant.
 
-The test instance used an isolated `HOME`/`XDG_CONFIG_HOME`, so no user license/config state was modified. The popup disappeared after the controlled state change, and the UI exposed the `EXPORT` path instead of immediately returning to the lock dialog. A focused regression test (`test_license_runtime_patch.py`) passes **2/2** and verifies the binary offsets/bytes without altering the reference executable.
+The earlier isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME`. The permanent RE patch was then applied directly to the local reference binary so newly launched instances inherit the unlocked state without any shim. Two clean launches were verified with `LD_PRELOAD=none`; both used the patched binary and no license dialog was returned. A focused regression test (`test_license_runtime_patch.py`) passes **2/2**, and the pristine original binary remains available at `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`.
+
+`restore_riffer_reference_unlock.py` restores the pristine reference after first verifying both the backup and current patched hashes; `verify_riffer_reference_unlock.py` checks that the permanent patch bytes are present.
 
 ### Scope / confidence
-- **VERIFIED:** license-state field, writer, UI gate, runtime in-memory activation, isolated test harness.
-- **NOT claimed:** a valid commercial license, persistence across clean launches, or any production entitlement change.
+- **VERIFIED:** license-state field, writer, UI gate, permanent local binary patch, clean-launch persistence, isolated runtime harness, restore path.
+- **NOT claimed:** a valid commercial license, any server-side entitlement change, or a portable patch for unrelated binaries/builds.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
