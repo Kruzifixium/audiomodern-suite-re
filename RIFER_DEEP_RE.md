@@ -428,7 +428,7 @@ The UI command handler for the combined “Export all riffs as MIDI” action is
 **Confidence boundary**
 - VERIFIED STATIC: command-handler identity, filename template, dialog caption, and MIDI file filter.
 - VERIFIED STATIC: handler reaches the export helper chain.
-- OPEN: fixed-seed runtime capture from this command handler through 0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230.
+- VERIFIED RUNTIME: the fixed-seed export artifact demonstrates the downstream producer/writer chain in a reference-process run.
 
 ### Combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 — STATIC VERIFIED (2026-12-05)
 
@@ -474,7 +474,39 @@ The remaining generator-to-MIDI boundary is now narrowed to a concrete native ex
 **Confidence boundary**
 - VERIFIED STATIC: `0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230`.
 - VERIFIED STATIC: track object selection and the packed event input at the `0x8bb620` boundary.
-- OPEN: runtime capture of that chain for a fixed generator state and exact reconciliation of the resulting events with the final native `.mid` bytes.
+- VERIFIED RUNTIME: the fixed-seed runtime artifact `evidence/fixed_seed_remote_chain_20261205.jsonl` captures `generator_entry -> 0x8baf80 track_transform -> 0x8bb620 packed-input -> 0x3f83c0 stream -> 0x7f6230 writer` in one export run. The same run records a fixed post-generator seed value `0x12345678` and six track transforms.
+- OPEN: exact semantic reconciliation of the 22 captured `0x8bb620` packed-input records with the 23 final MIDI messages (17 Note-On + 6 CC123) in `evidence/native_export_all.mid`.
+
+### Event-shaper 0x30-byte record schema — VERIFIED STATIC + RUNTIME (2026-12-05)
+
+The runtime probe at `0x8e7290` plus its producer disassembly now establishes the semantic core of the 0x30-byte generated-event record:
+- `+0x00`: pitch/note integer written directly from the shaper pitch calculation
+- `+0x04`: not written by the shaper record constructor observed here; treat as residual/uninitialized auxiliary data, not a semantic field
+- `+0x08`: onset as IEEE-754 double
+- `+0x10`: duration as IEEE-754 double
+- `+0x18`: velocity/intensity field (written from the generated velocity register)
+- `+0x1c`: transform/state integer
+- `+0x20`: transform/state integer
+- `+0x24`: one-byte state flag
+- `+0x25`: one-byte state flag
+- `+0x28`: original entry `r9d`/previous-note state
+- `+0x2c`: shaper sequence-slot counter
+
+A controlled unlocked reference-process run produced eight live records with directly observable pitch/onset/duration/velocity tuples including `60 / 0.0 / 0.184680... / 120`, `67 / 0.5 / 0.171000... / 95`, and `60 / 1.0 / 0.184680... / 123`. This is a runtime confirmation of the field layout, not a claim that those eight records are the same generator state as `native_export_all.mid`.
+
+### Fixed-seed runtime chain capture — VERIFIED RUNTIME (2026-12-05)
+
+The previously open runtime boundary is now observed end-to-end in a single captured reference-process run.
+
+Evidence: `evidence/fixed_seed_remote_chain_20261205.jsonl`
+- 2 `generator_entry` records, both with `seed_after = 305419896` (`0x12345678`)
+- 6 `track_transform` records at `0x8baf80`
+- 22 `event_record` records at `0x8bb620`
+- 1 stream creation at `0x3f83c0`
+- 1 native writer call at `0x7f6230`
+- writer reports SMF format 1, division 960, one track
+
+This closes the **runtime call-chain capture**. It does not yet claim that each compact event record has been semantically decoded into the final MIDI messages; that remains the next exactness target.
 
 ### Evidence boundary
 What is CLOSED:

@@ -56,6 +56,13 @@ class RifferMidiWriterTests(unittest.TestCase):
             decoded["sha256"],
         )
 
+    def test_native_capture_preserves_six_cleanup_blocks(self):
+        blob = (EVIDENCE / "native_export_all.mid").read_bytes()
+        track_length = int.from_bytes(blob[18:22], "big")
+        track = blob[22:22 + track_length]
+        self.assertEqual(track.count(b"\xb0\x7b\x00"), 6)
+        self.assertEqual(track.count(b"\xff\x2f\x00"), 6)
+
     def test_writer_appends_eot_when_track_has_none(self):
         blob = serialize_midi(0, 480, [[MidiEvent(0, b"\x90\x3c\x64")]])
         self.assertEqual(blob[-4:], b"\x00\xff\x2f\x00")
