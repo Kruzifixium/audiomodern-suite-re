@@ -518,6 +518,41 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertGreaterEqual(combined.count("call0x8baf80"), 6)
         self.assertIn("call0x7f6230", combined)
 
+    def test_native_combined_export_runtime_evidence(self) -> None:
+        import json
+
+        path = EVIDENCE / "combined_export_runtime_20261205.jsonl"
+        self.assertTrue(path.is_file())
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        events = [row["event"] for row in rows]
+
+        for required in (
+            "combined_handler",
+            "callback_invoke_site",
+            "combined_thunk",
+            "multi_export",
+            "track_transform_set_complete",
+        ):
+            self.assertIn(required, events)
+
+        multi = next(row for row in rows if row["event"] == "multi_export")
+        base = int(multi["base"], 16)
+        self.assertEqual(int(multi["rip"], 16) - base, 0x82F9A0)
+        self.assertEqual(multi["mode"], 1)
+        self.assertEqual(
+            [track["slot"] for track in multi["tracks"]],
+            ["0x38", "0x40", "0x48", "0x50", "0x58", "0x60"],
+        )
+        self.assertTrue(all(track["enabled"] == 1 for track in multi["tracks"]))
+
+        transform_rows = [row for row in rows if row["event"] == "track_transform"]
+        self.assertEqual(len(transform_rows), 6)
+        self.assertEqual([row["hit"] for row in transform_rows], [1, 2, 3, 4, 5, 6])
+        self.assertTrue(all(row["track_state"]["744"] == 1 for row in transform_rows))
+
+        complete = next(row for row in rows if row["event"] == "track_transform_set_complete")
+        self.assertEqual(complete["transforms"], 6)
+
     def test_native_midi_producer_chain_static(self) -> None:
         export_cb = disasm(0x82F6F0, 0x82F910).lower()
         transform = disasm(0x8BAF80, 0x8BB5D0).lower()
