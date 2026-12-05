@@ -370,11 +370,11 @@ generator event +0x18 → downstream velocity clamp → note/MIDI data velocity 
 
 The pitch path is independently visible in the same block: event +0x00 is passed as the pitch/value argument to 0x89d2c0, which stores it in the downstream note record.
 
-The exact final serialization from this per-step note-data structure into the raw MIDI status/data byte stream remains open, but the generator's velocity field is no longer an inference from the event record alone; it has an independently verified consumer-side destination.
+The producer-side conversion from this per-step note-data structure into raw MIDI status/data bytes remains open, but the native `.mid` writer and its runtime output format are verified below. The generator's velocity field is no longer an inference from the event record alone; it has an independently verified consumer-side destination.
 
-### Native MIDI file export writer — STATIC VERIFIED (2026-12-05)
+### Native MIDI file export writer — STATIC + RUNTIME E2E VERIFIED (2026-12-05)
 
-The standalone .mid export path is now closed through the actual JUCE file writer at static level.
+The standalone .mid export path is now closed through the actual JUCE file writer and a real live export capture.
 
 **Export callback / file stream**
 - 0x82f6f0 is the export callback path. It carries the .mid;midi filter string and the mid extension string, creates the output stream through 0x3f83c0, and then invokes the native MIDI writer at 0x7f6230.
@@ -394,25 +394,32 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - Existing end-of-track messages (FF 2F) are detected. If none is present, the writer appends a zero-delta FF 2F 00 end marker before finalizing the MTrk chunk.
 - The track chunk is then emitted as MTrk + 32-bit chunk length + buffered bytes.
 
+**Runtime capture**
+- `evidence/native_export_all.mid` is a real Riffer 4.1.0 live export produced through the export UI path in an instrumented reference process.
+- `evidence/native_export_all.json` stores the independently decoded header, note events, controller events, tempo and final tick metadata.
+- Capture: 238 bytes, format 1, one MTrk track, PPQ 960, tempo 500000 us/QN, 17 Note-On events, six CC123 All-Notes-Off events, final absolute tick 7680, and a valid FF 2F 00 EOT.
+- SHA-256: `b345435179905fc15f5cc2c9bf1a38bd817cdd9431f2b28ddbc66ceb3cd0e275`.
+- `deep_re_verify.RifferDeepRETests.test_native_midi_live_export_capture` parses the frozen bytes independently and checks the full structural contract.
+
 **Confidence boundary**
 - VERIFIED STATIC: export callback -> FileOutputStream -> MidiFile writer -> MTrk track builder -> write()/flush() implementation.
-- VERIFIED STATIC: header fields, track count/time division sources, JUCE event layout consumed by the writer, delta-time variable-length encoding, EOT insertion, and chunk emission.
-- OPEN: byte-for-byte capture of an actual Riffer-generated .mid file from the live export UI and comparison against a clean-room serialization model. The export UI gate was deliberately not modified further during this step.
+- VERIFIED RUNTIME E2E: the real UI export path produced a valid .mid matching the statically reconstructed header/track/EOT contract.
+- OPEN: byte-for-byte parity of a clean-room serializer against this captured file, plus fixed-seed runtime conformance back to the internal note/event source.
 
 ### Evidence boundary
 What is CLOSED:
 - the native standalone output boundary is identified;
+- a real `.mid` file has been captured from the live export UI path;
 - raw MIDI bytes are materially present before ALSA encoding;
 - the timed raw-event scheduler and its ALSA drain are statically verified;
 - the output is sent through ALSA sequencer, not directly as an abstract game/event object;
 - event +0x18 is verified to become the downstream MIDI/note velocity byte after a final 1..127 clamp;
-- event +0x00 is verified to feed the downstream pitch/value path.
+- event +0x00 is verified to feed the downstream pitch/value path;
+- the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
-- byte-for-byte capture of an actual exported .mid file from the live UI;
 - the concrete producer of the raw-event iterator consumed by `0x55cd10`;
-- fixed-seed runtime conformance between generated events and final native MIDI bytes.
-
-The standalone file-writer chain is now statically verified, but this section still does not claim E2E MIDI parity because the live export UI gate was not successfully traversed in this pass.
+- fixed-seed runtime conformance between generated events and final native MIDI bytes;
+- clean-room serializer byte parity against `evidence/native_export_all.mid`.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
@@ -1144,7 +1151,7 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
 4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
-6. Byte-for-byte parity matrix against native Riffer .mid export across the visible styles and internal factory profiles.
+6. Clean-room serializer byte-parity matrix against captured native Riffer .mid output across the visible styles and internal factory profiles.
 
 Closed in this pass:
 - `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).

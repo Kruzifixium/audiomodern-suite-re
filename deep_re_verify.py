@@ -377,6 +377,83 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("call\t0x3f83c0", export_cb)
         self.assertIn("call\t0x7f6230", export_cb)
 
+    def test_native_midi_live_export_capture(self) -> None:
+        import hashlib
+        import struct
+        from pathlib import Path
+
+        capture = Path(EVIDENCE / "native_export_all.mid")
+        self.assertTrue(capture.is_file())
+        blob = capture.read_bytes()
+        self.assertEqual(len(blob), 238)
+        self.assertEqual(
+            hashlib.sha256(blob).hexdigest(),
+            "b345435179905fc15f5cc2c9bf1a38bd817cdd9431f2b28ddbc66ceb3cd0e275",
+        )
+        self.assertEqual(blob[:4], b"MThd")
+        self.assertEqual(struct.unpack(">I", blob[4:8])[0], 6)
+        self.assertEqual(struct.unpack(">HHH", blob[8:14]), (1, 1, 960))
+
+        self.assertEqual(blob[14:18], b"MTrk")
+        track_len = struct.unpack(">I", blob[18:22])[0]
+        self.assertEqual(track_len, 216)
+        self.assertEqual(22 + track_len, len(blob))
+        self.assertEqual(blob[-4:], b"\x00\xff\x2f\x00")
+
+        # Frozen live capture decoded independently from the reference export.
+        data = blob[22:22 + track_len]
+        i = 0
+        abs_tick = 0
+        note_ons = 0
+        all_notes_off = 0
+        tempo = None
+        eot = False
+
+        def vlq(buf, off):
+            value = 0
+            while True:
+                byte = buf[off]
+                off += 1
+                value = (value << 7) | (byte & 0x7f)
+                if byte < 0x80:
+                    return value, off
+
+        running = None
+        while i < len(data):
+            delta, i = vlq(data, i)
+            abs_tick += delta
+            status = data[i]
+            if status == 0xFF:
+                meta = data[i + 1]
+                length, i2 = vlq(data, i + 2)
+                payload = data[i2:i2 + length]
+                i = i2 + length
+                if meta == 0x51:
+                    tempo = int.from_bytes(payload, "big")
+                elif meta == 0x2F:
+                    eot = True
+                continue
+            status = data[i]
+            if status < 0x80:
+                self.assertIsNotNone(running)
+                status = running
+            else:
+                i += 1
+                running = status if status < 0xF0 else None
+            event_type = status & 0xF0
+            payload_len = 1 if event_type in (0xC0, 0xD0) else 2
+            payload = data[i:i + payload_len]
+            i += payload_len
+            if event_type == 0x90 and payload[1] != 0:
+                note_ons += 1
+            if event_type == 0xB0 and payload == b"\x7b\x00":
+                all_notes_off += 1
+
+        self.assertEqual(tempo, 500000)
+        self.assertEqual(note_ons, 17)
+        self.assertEqual(all_notes_off, 6)
+        self.assertTrue(eot)
+        self.assertEqual(abs_tick, 7680)
     def test_generator_builds_secondary_0x18_byte_records(self) -> None:
         asm = disasm(0x8A98D0, 0x8A9960).lower()
         # The generator consumer materializes a compact secondary event
