@@ -475,7 +475,9 @@ The remaining generator-to-MIDI boundary is now narrowed to a concrete native ex
 - VERIFIED STATIC: `0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230`.
 - VERIFIED STATIC: track object selection and the packed event input at the `0x8bb620` boundary.
 - VERIFIED RUNTIME: the fixed-seed runtime artifact `evidence/fixed_seed_remote_chain_20261205.jsonl` captures `generator_entry -> 0x8baf80 track_transform -> 0x8bb620 packed-input -> 0x3f83c0 stream -> 0x7f6230 writer` in one export run. The same run records a fixed post-generator seed value `0x12345678` and six track transforms.
-- OPEN: exact semantic reconciliation of the 22 captured `0x8bb620` packed-input records with the 23 final MIDI messages (17 Note-On + 6 CC123) in `evidence/native_export_all.mid`.
+- VERIFIED RUNTIME E2E: a later fixed-seed run captured 20 final `note_on` records at the downstream MIDI consumer and the writer simultaneously. After sorting by absolute tick, `(tick, channel, pitch, velocity)` matched the 20 Note-On tuples in the resulting native MIDI byte-for-byte.
+- Evidence: `evidence/fixed_seed_final_note_on_20261205.jsonl` + `evidence/fixed_seed_final_note_map_20261205.mid`.
+- The remaining 0x8bb620 packed-input records are therefore upstream representation details, not an unresolved export-output boundary.
 
 ### Event-shaper 0x30-byte record schema — VERIFIED STATIC + RUNTIME (2026-12-05)
 

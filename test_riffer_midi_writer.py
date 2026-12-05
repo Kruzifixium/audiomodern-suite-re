@@ -63,6 +63,84 @@ class RifferMidiWriterTests(unittest.TestCase):
         self.assertEqual(track.count(b"\xb0\x7b\x00"), 6)
         self.assertEqual(track.count(b"\xff\x2f\x00"), 6)
 
+    def test_fixed_seed_final_note_trace_matches_native_midi(self):
+        trace = [
+            json.loads(line)
+            for line in (EVIDENCE / "fixed_seed_final_note_on_20261205.jsonl").read_text().splitlines()
+            if line.strip()
+        ]
+        final = sorted(
+            (
+                round(row["event_time_rsp08"]),
+                row["channel_eax"] - 1,
+                row["pitch_r15"],
+                row["velocity_rsp18"],
+            )
+            for row in trace
+            if row["event"] == "note_on_final"
+        )
+        self.assertEqual(len(final), 20)
+        self.assertEqual(trace[-1]["event"], "writer")
+
+        blob = (EVIDENCE / "fixed_seed_final_note_map_20261205.mid").read_bytes()
+        self.assertEqual(blob[:4], b"MThd")
+        self.assertEqual(int.from_bytes(blob[8:10], "big"), 1)
+        self.assertEqual(int.from_bytes(blob[10:12], "big"), 1)
+        self.assertEqual(int.from_bytes(blob[12:14], "big"), 960)
+
+        track_len = int.from_bytes(blob[18:22], "big")
+        track = blob[22:22 + track_len]
+        midi_notes = []
+        i = 0
+        tick = 0
+        running = None
+        while i < len(track):
+            delta = 0
+            while True:
+                byte = track[i]
+                i += 1
+                delta = (delta << 7) | (byte & 0x7f)
+                if not byte & 0x80:
+                    break
+            tick += delta
+            status = track[i]
+            if status < 0x80:
+                self.assertIsNotNone(running)
+                status = running
+            else:
+                i += 1
+                if status < 0xf0:
+                    running = status
+
+            if status == 0xff:
+                i += 1
+                length = 0
+                while True:
+                    byte = track[i]
+                    i += 1
+                    length = (length << 7) | (byte & 0x7f)
+                    if not byte & 0x80:
+                        break
+                i += length
+            elif status & 0xf0 in (0x80, 0x90, 0xa0, 0xb0, 0xe0):
+                data = track[i:i + 2]
+                i += 2
+                if status & 0xf0 == 0x90 and data[1] != 0:
+                    midi_notes.append((tick, status & 0x0f, data[0], data[1]))
+            elif status & 0xf0 in (0xc0, 0xd0):
+                i += 1
+            elif status in (0xf0, 0xf7):
+                length = 0
+                while True:
+                    byte = track[i]
+                    i += 1
+                    length = (length << 7) | (byte & 0x7f)
+                    if not byte & 0x80:
+                        break
+                i += length
+
+        self.assertEqual(midi_notes, final)
+
     def test_writer_appends_eot_when_track_has_none(self):
         blob = serialize_midi(0, 480, [[MidiEvent(0, b"\x90\x3c\x64")]])
         self.assertEqual(blob[-4:], b"\x00\xff\x2f\x00")
