@@ -401,10 +401,16 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - SHA-256: `b345435179905fc15f5cc2c9bf1a38bd817cdd9431f2b28ddbc66ceb3cd0e275`.
 - `deep_re_verify.RifferDeepRETests.test_native_midi_live_export_capture` parses the frozen bytes independently and checks the full structural contract.
 
+**Clean-room serializer parity**
+- `riffer_midi_writer.py` independently implements the verified Standard MIDI File contract: big-endian `MThd`/`MTrk`, timestamp-to-tick conversion, MIDI VLQ encoding, verbatim event payloads and conditional EOT insertion.
+- `test_riffer_midi_writer.py` contains five focused regressions, including a full byte-for-byte comparison against `evidence/native_export_all.mid`.
+- The clean-room serializer reproduces the captured 238-byte export exactly, including SHA-256 `b345435179905fc15f5cc2c9bf1a38bd817cdd9431f2b28ddbc66ceb3cd0e275`.
+
 **Confidence boundary**
 - VERIFIED STATIC: export callback -> FileOutputStream -> MidiFile writer -> MTrk track builder -> write()/flush() implementation.
 - VERIFIED RUNTIME E2E: the real UI export path produced a valid .mid matching the statically reconstructed header/track/EOT contract.
-- OPEN: byte-for-byte parity of a clean-room serializer against this captured file, plus fixed-seed runtime conformance back to the internal note/event source.
+- VERIFIED CLEAN-ROOM: the independent serializer reproduces the frozen native capture byte-for-byte.
+- OPEN: fixed-seed runtime conformance from the generator event source to the final native MIDI payloads.
 
 ### Evidence boundary
 What is CLOSED:
@@ -418,8 +424,7 @@ What is CLOSED:
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
 - the concrete producer of the raw-event iterator consumed by `0x55cd10`;
-- fixed-seed runtime conformance between generated events and final native MIDI bytes;
-- clean-room serializer byte parity against `evidence/native_export_all.mid`.
+- fixed-seed runtime conformance between generated events and final native MIDI bytes.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
@@ -516,7 +521,7 @@ Default live state observed: `cfg+0x20 = 0.25`, `+0x44 = +0x48 = 0.72`, `+0x5c =
 - VERIFIED: the formulas above, record field sources, units/tick conversion, the style-independence of the constants, and the role of `0x8e9550`.
 - VERIFIED (2026-12-04): the UI sources of the cfg fields. Only key, scale, range and loop length are user-driven, and the rest are Pulse preset constants (see **UI state → StepSequencer config**).
 - INFERRED: the names "accent" (`desc+0x08`, `cfg+0x44`) and "tie" (`desc+0x09`) are interpretations of the measured behaviour (velocity bonus and longer gate respectively); "repeat/ratchet" for `desc+0x0c` matches the observed sub-step subdivision.
-- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; and final ALSA byte-level parity (MIDI drag-and-drop/export is locked in the unlicensed build, so no native export comparison was possible).
+- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; and fixed-seed parity between the internal generator event source and the captured native MIDI byte stream.
 
 ## UI state → StepSequencer config — 2026-12-04
 
