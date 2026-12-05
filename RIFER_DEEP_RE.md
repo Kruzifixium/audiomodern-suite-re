@@ -410,7 +410,7 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - VERIFIED STATIC: export callback -> FileOutputStream -> MidiFile writer -> MTrk track builder -> write()/flush() implementation.
 - VERIFIED RUNTIME E2E: the real UI export path produced a valid .mid matching the statically reconstructed header/track/EOT contract.
 - VERIFIED CLEAN-ROOM: the independent serializer reproduces the frozen native capture byte-for-byte.
-- OPEN: fixed-seed runtime conformance from the generator event source to the final native MIDI payloads.
+- CLOSED: fixed-seed runtime conformance is independently verified by evidence/fixed_seed_final_note_on_20261205.jsonl + evidence/fixed_seed_final_note_map_20261205.mid; sorted (tick, channel, pitch, velocity) tuples match exactly.
 
 ### Combined MIDI export command 0x5357c0 — STATIC VERIFIED (2026-12-05)
 
@@ -445,7 +445,7 @@ The combined “Export all riffs as MIDI” command now has a concrete callback 
 - VERIFIED STATIC: 0x5357c0 -> 0x5359e0 -> 0x82f9a0.
 - VERIFIED STATIC: mode 1 selects the six-track export path.
 - VERIFIED STATIC: six conditional 0x8baf80 transforms precede the 0x7f6230 writer boundary.
-- OPEN: fixed-seed runtime capture of this exact combined callback path and reconciliation with evidence/native_export_all.mid.
+- OPEN: a fresh runtime capture of the exact combined 0x5357c0 -> 0x5359e0 -> 0x82f9a0 callback itself. The single-track fixed-seed and native-writer paths are already E2E verified.
 
 ### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
 
@@ -521,8 +521,9 @@ What is CLOSED:
 - event +0x00 is verified to feed the downstream pitch/value path;
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
-- the concrete producer of the raw-event iterator consumed by `0x55cd10`;
-- fixed-seed runtime conformance between generated events and final native MIDI bytes.
+- the concrete producer of the raw-event iterator consumed by 0x55cd10;
+- full semantic decoding of the compact 0x8bb620 intermediate record;
+- a fresh runtime capture of the exact combined multi-track callback 0x5357c0 -> 0x5359e0 -> 0x82f9a0.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
