@@ -656,6 +656,86 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertEqual(capture_row["division"], 960)
         self.assertEqual(capture_row["track_count"], 1)
 
+    def test_8bb620_subdivision_model_contract(self) -> None:
+        from riffer_export_model import enumerate_subdivision_positions, quantize_step
+
+        self.assertEqual(quantize_step(0), 0)
+        self.assertEqual(quantize_step(99), 0)
+        self.assertEqual(quantize_step(100), 1)
+        self.assertEqual(quantize_step(3100), 31)
+
+        self.assertEqual(
+            enumerate_subdivision_positions(0.0, 100.0, {0: 4}),
+            [25.0, 50.0, 75.0],
+        )
+        self.assertEqual(
+            enumerate_subdivision_positions(125.0, 275.0, {1: 4, 2: 2}),
+            [150.0, 175.0, 250.0],
+        )
+        self.assertEqual(
+            enumerate_subdivision_positions(125.0, 275.0, {1: 9, 2: 1}),
+            [137.5, 150.0, 162.5, 175.0, 187.5],
+        )
+
+    def test_native_raw_record_layout_model_contract(self) -> None:
+        from riffer_export_model import encode_raw_midi_record, decode_raw_midi_record
+
+        payload = bytes.fromhex("903c7f")
+        encoded = encode_raw_midi_record(1234, payload)
+        self.assertEqual(encoded[:6], struct.pack("<IH", 1234, len(payload)))
+        self.assertEqual(encoded[6:], payload)
+        self.assertEqual(decode_raw_midi_record(encoded), (1234, payload))
+
+    def test_8bb620_is_fractional_subdivision_generator(self) -> None:
+        asm = disasm(0x8BB620, 0x8BB920).lower()
+        # The packed input is [start:u32, end:u32]. The native helper maps
+        # low-16-bit positions into 100-unit cells, then emits strict
+        # interior fractional positions according to track subdivision counts.
+        for token in (
+            "[rbp]",
+            "[rbp + 0x4]",
+            "0x147b",
+            "0x7f",
+            "[r15 + 0x7d1]",
+            "[r15 + 4*rsi + 0x14]",
+            "0x64",
+            "divsd",
+            "ucomisd",
+            "movsd	qword ptr [rbx]",
+            "call	0x8ec020",
+        ):
+            self.assertIn(token, asm)
+
+    def test_native_raw_record_layout_and_scheduler_static(self) -> None:
+        raw_decode = disasm(0x7F3930, 0x7F3970).lower()
+        append = disasm(0x7F3B30, 0x7F3D30).lower()
+        scheduler = disasm(0x55CD10, 0x55CE64).lower()
+        bridge = disasm(0x584F00, 0x5854A5).lower()
+
+        # Raw record: uint32 sample position + uint16 payload length + bytes.
+        for token in ("[rdi]", "[rcx + 0x4]", "+0x6", "shl	rdx, 0x20"):
+            self.assertIn(token, raw_decode)
+
+        # Destination container is a byte vector at the bridge-side +0x2d0.
+        for token in ("[r14 + 0xc]", "0x6", "memcpy"):
+            self.assertIn(token, append)
+
+        # 0x55cd10 converts each raw record into a 0x20-byte timestamped node,
+        # computes a wall-clock timestamp from sample position, and inserts it
+        # into the sorted list rooted at host +0x1d8.
+        for token in (
+            "0x1b0",
+            "0x1d8",
+            "call	0x7f3930",
+            "call	0x7f7820",
+            "[rax + 0x8]",
+            "[rax + 0x18]",
+        ):
+            self.assertIn(token, scheduler)
+
+        self.assertIn("[r14 + 0x2d0]", bridge)
+        self.assertIn("[r14 + 0x2e0]", bridge)
+
     def test_native_midi_producer_chain_static(self) -> None:
         export_cb = disasm(0x82F6F0, 0x82F910).lower()
         transform = disasm(0x8BAF80, 0x8BB5D0).lower()

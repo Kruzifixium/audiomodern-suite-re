@@ -354,6 +354,11 @@ This is a distinct realtime MIDI-input path. It must **not** be conflated with t
 Function `0x7f3b30` is **VERIFIED** as the raw-byte append/insert helper used when converting the block-MIDI records into the scheduler-compatible raw-event representation: it parses the incoming MIDI status byte, determines message length, grows the backing buffer as required, writes the tick/order DWORD and WORD byte length header, then copies the actual MIDI bytes after the six-byte header.
 
 
+A clean-room model is now maintained in riffer_export_model.py with regression coverage for both verified primitives:
+- enumerate_subdivision_positions() models 0x8bb620 boundary/cell/count behavior.
+- encode_raw_midi_record() / decode_raw_midi_record() model the observed six-byte raw-record header plus variable payload.
+The model is deliberately separated from binary-specific probes; the tests assert only observed behavior.
+
 ### Generator event → note/MIDI data bridge
 The previously open velocity linkage is now STATIC verified in the downstream consumer at 0x8a8e43..0x8a8f38:
 
@@ -412,7 +417,7 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - VERIFIED CLEAN-ROOM: the independent serializer reproduces the frozen native capture byte-for-byte.
 - CLOSED: fixed-seed runtime conformance is independently verified by evidence/fixed_seed_final_note_on_20261205.jsonl + evidence/fixed_seed_final_note_map_20261205.mid; sorted (tick, channel, pitch, velocity) tuples match exactly.
 
-### Combined MIDI export command 0x5357c0 — STATIC VERIFIED (2026-12-05)
+### Combined MIDI export command 0x5357c0 — STATIC + RUNTIME VERIFIED (2026-12-05)
 
 The UI command handler for the combined “Export all riffs as MIDI” action is now identified unambiguously.
 
@@ -456,7 +461,7 @@ The combined “Export all riffs as MIDI” command now has a fresh native runti
 - VERIFIED BYTES: the captured file is independently structurally valid MIDI and matches the frozen evidence hash.
 - Remaining distinction: the exact stock GTK/Zenity chooser was not used to complete the save; the chooser process itself was observed, while the final path transport used the isolated shim.
 
-### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
+### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC + RUNTIME VERIFIED (2026-12-05)
 
 The remaining generator-to-MIDI boundary is now narrowed to a concrete native export transformation chain.
 
@@ -472,11 +477,14 @@ The remaining generator-to-MIDI boundary is now narrowed to a concrete native ex
 - At the event-building call site it passes `rdi = rsp + 0x90`, `rsi = rsp + 0x18`, `edx = byte [r12 + 0x04]` into `0x8bb620`.
 - The packed 64-bit input at `rsp + 0x18` is assembled as two 32-bit values: one value shifted into the high half and another into the low half. This is the first concrete export-side representation immediately before `0x8bb620`.
 
-**Event materializer `0x8bb620`.**
-- It converts the first 32-bit input word to `double` and stores that value in newly allocated 8-byte/16-byte records.
-- It reads the second 32-bit input word, performs MIDI-range velocity-style quantization using the verified integer multiply/shift path, and clamps to `0..127`.
-- It iterates per-step data, accumulates double-valued event positions, then sorts/removes duplicate positions before continuing into later export processing.
-- This function does not directly emit MIDI status/data bytes; the actual raw-message construction therefore remains downstream of this chain.
+**Subdivision-position helper 0x8bb620.**
+- The input at rsi is a packed pair of DWORDs: [start, end]. The helper uses the low 16 bits of each bound, with end decremented by one before quantization.
+- Both bounds are mapped into a 0..127 integer step-cell domain by (value >> 2) * 0x147b >> 17, clamped to 127. Over the observed export range this is the integer mapping used for 100-unit cells.
+- For each covered step cell s, it reads the track subdivision-count byte at track + 0x14 + 4*s, clamps it to 8, and ignores counts below 2.
+- The emitted positions are s*100 + 100*i/N for i = 1..N-1, with strict interior tests start < position < end.
+- The helper appends IEEE-754 doubles to a vector and then passes the resulting range to the downstream ordering/unique helper at 0x8ec020.
+- The constant at 0xa0e6d8 was independently read as 100.0, confirming the 100/N spacing factor.
+- This is therefore a subdivision-position generator, not a velocity quantizer and not a raw MIDI record constructor.
 
 **Probe.** `probe_midi_track_transform.gdb.py` is the reusable runtime probe for exactly these four boundaries: `0x82f6f0`, `0x8baf80`, `0x8bb620`, and `0x7f6230`. It records the track fields, packed event input, and final `MidiFile` header when a real export is triggered.
 
@@ -530,8 +538,8 @@ What is CLOSED:
 - event +0x00 is verified to feed the downstream pitch/value path;
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
-- the concrete producer of the raw-event iterator consumed by 0x55cd10;
-- full semantic decoding of the compact 0x8bb620 intermediate record.
+- multi-seed fixed-seed parity from the generator state through the final native MIDI artifact;
+- exact higher-level semantic mapping of the generator upstream event/descriptor records into the 0x8bb620 [start,end] subdivision request.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
