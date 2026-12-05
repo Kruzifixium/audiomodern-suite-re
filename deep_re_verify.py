@@ -483,6 +483,23 @@ class RifferDeepRETests(unittest.TestCase):
         expected = (EVIDENCE / "native_export_all.mid").read_bytes()
         self.assertEqual(got, expected)
 
+    def test_native_export_command_handler_identity(self) -> None:
+        handler = disasm(0x5357C0, 0x5359F0).lower()
+        raw = BIN.read_bytes()
+        ro = raw[0xA34B7A:0xA34BC4]
+
+        self.assertIn(b"riffer_all_riffs_%Y-%m-%d_%H-%M.mid", ro)
+        self.assertIn(b"Export all riffs as MIDI", ro)
+        self.assertIn(b"*.mid;*.midi", ro)
+
+        # The handler is the combined-MIDI export command: it loads the
+        # filename template/filter/caption strings and forwards them into
+        # the file-export helper.
+        self.assertIn("[rip + 0x4ff3aa]", handler)   # a34b9e caption
+        self.assertIn("[rip + 0x4ff36b]", handler)   # a34b7a filename template
+        self.assertIn("0x400fb0", handler)
+        self.assertIn("0x543bc0", handler)
+
     def test_native_midi_producer_chain_static(self) -> None:
         export_cb = disasm(0x82F6F0, 0x82F910).lower()
         transform = disasm(0x8BAF80, 0x8BB5D0).lower()

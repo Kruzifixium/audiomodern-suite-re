@@ -412,6 +412,24 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - VERIFIED CLEAN-ROOM: the independent serializer reproduces the frozen native capture byte-for-byte.
 - OPEN: fixed-seed runtime conformance from the generator event source to the final native MIDI payloads.
 
+### Combined MIDI export command 0x5357c0 — STATIC VERIFIED (2026-12-05)
+
+The UI command handler for the combined “Export all riffs as MIDI” action is now identified unambiguously.
+
+**Command identity**
+- 0x5357c0 is the combined MIDI export command handler.
+- .rodata references in the handler resolve to:
+  - 0xa34b7a: riffer_all_riffs_%Y-%m-%d_%H-%M.mid
+  - 0xa34b9e: Export all riffs as MIDI
+  - 0xa34bb7: *.mid;*.midi
+- The handler constructs the export dialog/context, then calls 0x400fb0 and 0x543bc0, after which the callback path reaches the already verified native MIDI producer/writer chain.
+- The surrounding dispatch site invokes the callback through the object slot at this + 0x2e0, tying the static handler to the runtime command dispatch object.
+
+**Confidence boundary**
+- VERIFIED STATIC: command-handler identity, filename template, dialog caption, and MIDI file filter.
+- VERIFIED STATIC: handler reaches the export helper chain.
+- OPEN: fixed-seed runtime capture from this command handler through 0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230.
+
 ### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
 
 The remaining generator-to-MIDI boundary is now narrowed to a concrete native export transformation chain.
