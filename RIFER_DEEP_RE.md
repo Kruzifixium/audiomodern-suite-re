@@ -1046,6 +1046,8 @@ The exact meaning of the probability thresholds and the conditions selecting the
 | `evidence/bass_engine_overrides.jsonl` | 67 override captures (`evidence/bass_engine_patches.json`: 3–8 bars, densities 0.1–0.95, grids ⅛–½, scales 1/4/7/20, profile/variant overrides, slide/bend/legato/spread off) plus the live profile and scale tables |
 | `evidence/bass_engine_post_a.jsonl` | branch-forced runtime capture with request `+0x47=1`, `+0x48=0`, density 0.95, profile 4 |
 | `evidence/bass_engine_post_b.jsonl` | branch-forced runtime capture with request `+0x47=0`, `+0x48=1`, density 0.95, profile 4 |
+| `evidence/bass_engine_post_threshold_matrix.jsonl` | 73 runtime captures spanning density thresholds 0.549/0.55/0.551 and 0.679/0.68/0.681/0.95, all three post-bit combinations, profiles 1/4/13 |
+| `evidence/bass_engine_post_scale_matrix.jsonl` | 38 runtime captures spanning scales 1/4/20/67 at densities 0.55/0.68 with all three post-bit combinations and profiles 1/4 |
 
 `deep_re_verify.BassHooksEngineTests`:
 - end to end 99/99 bit-exact (padding bytes `+0x22/+0x23/+0x31..+0x33` masked);
@@ -1076,13 +1078,15 @@ Both stages preserve the exact RNG progression and feed into the existing equal-
 - post_a=1, post_b=0: end-to-end 1/1, per-bar lists 2/2, RNG 1/1.
 - post_a=0, post_b=1: end-to-end 1/1, per-bar lists 2/2, RNG 1/1.
 - Combined post_a=1, post_b=1 case: end-to-end 1/1, per-bar lists 4/4, RNG 1/1.
+- Threshold/profile matrix: `73/73` end-to-end, `146/146` per-bar lists, `73/73` RNG-end replay.
+- Scale matrix: `38/38` end-to-end, `76/76` per-bar lists, `38/38` RNG-end replay.
 
-Evidence is frozen in evidence/bass_engine_post_a.jsonl and evidence/bass_engine_post_b.jsonl. deep_re_verify.BassHooksEngineTests contains the regression.
+Evidence is frozen in the two branch captures plus the threshold/profile and scale matrices above. `deep_re_verify.BassHooksEngineTests` contains regressions for all four evidence sets.
 
 ### Confidence
 - VERIFIED (runtime, bit-exact): the whole Bass Hooks engine path above, including routing, the dedicated SplitMix64 RNG, profile/variant selection, the 52-record pattern bank, the parser including `Y`, 67 scale vectors, pitch pool and base note, the merge/thinning/fill/shift/pick-up stages, intervals, pitch, velocity, slide, bend, lengths, the +0x47 ghost stage, the +0x48 ratchet stage, and export.
 - INFERRED (decompile only; not reached by any capture): config range drops and pitch caps, empty-pattern defaults, the duplicate-onset rule for `+0x20 == 0` records, the even/odd pitch tie rule (no equidistant tie captured yet), and that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: final wrapper parity and broader branch coverage across the remaining low-frequency post-stage threshold / scale / profile combinations.
+- OPEN: final wrapper parity and additional rare post-stage combinations outside the verified threshold/profile/scale matrices.
 
 ## License gate / controlled runtime unlock test — 2026-12-05
 

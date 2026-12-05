@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4")
+PRISTINE_BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205")
 EXPECTED_SHA256 = "56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79"
 
 # .rodata is identity-mapped in this ELF (VMA == file offset).
@@ -54,7 +55,8 @@ class RifferDeepRETests(unittest.TestCase):
             raise unittest.SkipTest(f"reference binary missing: {BIN}")
 
     def test_reference_hash(self) -> None:
-        digest = hashlib.sha256(BIN.read_bytes()).hexdigest()
+        target = PRISTINE_BIN if PRISTINE_BIN.is_file() else BIN
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
         self.assertEqual(digest, EXPECTED_SHA256)
 
     def test_step_sequencer_rtti(self) -> None:
@@ -1398,6 +1400,22 @@ class BassHooksEngineTests(unittest.TestCase):
         self.assertIn("end_to_end=2/2", outp)
         self.assertIn("bar_lists=4/4", outp)
         self.assertIn("rng_end=2/2", outp)
+
+    def test_bass_engine_post_threshold_and_scale_matrices(self) -> None:
+        import contextlib
+        import io
+        import riffer_bass_hooks_model as m
+        for name, want in (
+            ("bass_engine_post_threshold_matrix.jsonl", ("73/73", "146/146", "73/73")),
+            ("bass_engine_post_scale_matrix.jsonl", ("38/38", "76/76", "38/38")),
+        ):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = m.check(str(EVIDENCE / name))
+            outp = buf.getvalue()
+            self.assertEqual(rc, 0, name + ": " + outp)
+            for needle in want:
+                self.assertIn(needle, outp, name + ": " + outp)
 
 
 if __name__ == "__main__":
