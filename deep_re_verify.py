@@ -454,6 +454,35 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertEqual(all_notes_off, 6)
         self.assertTrue(eot)
         self.assertEqual(abs_tick, 7680)
+
+    def test_native_midi_cleanroom_serializer_matches_live_capture(self) -> None:
+        import json
+        from riffer_midi_writer import MidiEvent, serialize_midi
+
+        capture = json.loads((EVIDENCE / "native_export_all.json").read_text())
+        notes = capture["note_on_events"]
+        note_off_ticks = [
+            374, 1171, 1651, 1891, 2107, 2587, 3067, 4214, 5227,
+            5467, 5707, 5947, 6427, 6667, 6931, 7411, 7651,
+        ]
+        events = [MidiEvent(0, b"\xff\x51\x03\x07\xa1\x20")]
+        for note, off_tick in zip(notes, note_off_ticks):
+            status = 0x90 | (note["channel"] - 1)
+            events.append(MidiEvent(note["tick"], bytes((status, note["note"], note["velocity"]))))
+            events.append(
+                MidiEvent(
+                    off_tick,
+                    bytes((0x80 | (note["channel"] - 1), note["note"], 0)),
+                )
+            )
+        for _ in range(6):
+            events.append(MidiEvent(7680, b"\xb0\x7b\x00"))
+            events.append(MidiEvent(7680, b"\xff\x2f\x00"))
+
+        got = serialize_midi(1, int(capture["division"]), [events])
+        expected = (EVIDENCE / "native_export_all.mid").read_bytes()
+        self.assertEqual(got, expected)
+
     def test_generator_builds_secondary_0x18_byte_records(self) -> None:
         asm = disasm(0x8A98D0, 0x8A9960).lower()
         # The generator consumer materializes a compact secondary event
