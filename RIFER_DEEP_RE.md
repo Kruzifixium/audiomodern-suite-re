@@ -412,6 +412,35 @@ The standalone .mid export path is now closed through the actual JUCE file write
 - VERIFIED CLEAN-ROOM: the independent serializer reproduces the frozen native capture byte-for-byte.
 - OPEN: fixed-seed runtime conformance from the generator event source to the final native MIDI payloads.
 
+### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
+
+The remaining generator-to-MIDI boundary is now narrowed to a concrete native export transformation chain.
+
+**Export callback `0x82f6f0`.**
+- The callback builds the MIDI export context with a 960 PPQ division.
+- It selects the track object from `r14 + 8*rax + 0x38` and calls `0x8baf80` with that track pointer plus the export context.
+- After the track transform returns, the callback creates the output stream and calls the native MIDI file writer `0x7f6230`.
+- The same callback owns the six-track export loop; the track objects are therefore transformed before the final `MTrk` serialization.
+
+**Track transform `0x8baf80`.**
+- The transform reads track-local timing/control fields at `+0x74d`, `+0x74e`, and `+0x74f`.
+- It consumes the internal event/descriptor structure rooted at `track + 0x618` and iterates the per-track data before materializing export events.
+- At the event-building call site it passes `rdi = rsp + 0x90`, `rsi = rsp + 0x18`, `edx = byte [r12 + 0x04]` into `0x8bb620`.
+- The packed 64-bit input at `rsp + 0x18` is assembled as two 32-bit values: one value shifted into the high half and another into the low half. This is the first concrete export-side representation immediately before `0x8bb620`.
+
+**Event materializer `0x8bb620`.**
+- It converts the first 32-bit input word to `double` and stores that value in newly allocated 8-byte/16-byte records.
+- It reads the second 32-bit input word, performs MIDI-range velocity-style quantization using the verified integer multiply/shift path, and clamps to `0..127`.
+- It iterates per-step data, accumulates double-valued event positions, then sorts/removes duplicate positions before continuing into later export processing.
+- This function does not directly emit MIDI status/data bytes; the actual raw-message construction therefore remains downstream of this chain.
+
+**Probe.** `probe_midi_track_transform.gdb.py` is the reusable runtime probe for exactly these four boundaries: `0x82f6f0`, `0x8baf80`, `0x8bb620`, and `0x7f6230`. It records the track fields, packed event input, and final `MidiFile` header when a real export is triggered.
+
+**Confidence boundary**
+- VERIFIED STATIC: `0x82f6f0 -> 0x8baf80 -> 0x8bb620 -> 0x7f6230`.
+- VERIFIED STATIC: track object selection and the packed event input at the `0x8bb620` boundary.
+- OPEN: runtime capture of that chain for a fixed generator state and exact reconciliation of the resulting events with the final native `.mid` bytes.
+
 ### Evidence boundary
 What is CLOSED:
 - the native standalone output boundary is identified;

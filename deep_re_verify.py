@@ -483,6 +483,29 @@ class RifferDeepRETests(unittest.TestCase):
         expected = (EVIDENCE / "native_export_all.mid").read_bytes()
         self.assertEqual(got, expected)
 
+    def test_native_midi_producer_chain_static(self) -> None:
+        export_cb = disasm(0x82F6F0, 0x82F910).lower()
+        transform = disasm(0x8BAF80, 0x8BB5D0).lower()
+        record = disasm(0x8BB620, 0x8BBA80).lower()
+
+        # Native export statically chains the six track transforms into the
+        # actual file writer.  The transform then materializes compact event
+        # records through 0x8bb620.
+        self.assertIn("call	0x8baf80", export_cb)
+        self.assertIn("call	0x7f6230", export_cb)
+        self.assertIn("8*rax + 0x38", export_cb)
+
+        self.assertIn("call	0x8bb620", transform)
+        self.assertIn("[r15 + 0x74d]", transform)
+        self.assertIn("[r15 + 0x74e]", transform)
+        self.assertIn("[r15 + 0x74f]", transform)
+        self.assertIn("[r15 + 0x618]", transform)
+
+        self.assertIn("cvtsi2sd", record)
+        self.assertIn("[rbp + 0x4]", record)
+        self.assertIn("[rbp]", record)
+        self.assertIn("movsd", record)
+
     def test_generator_builds_secondary_0x18_byte_records(self) -> None:
         asm = disasm(0x8A98D0, 0x8A9960).lower()
         # The generator consumer materializes a compact secondary event
