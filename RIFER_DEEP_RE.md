@@ -430,30 +430,31 @@ The UI command handler for the combined “Export all riffs as MIDI” action is
 - VERIFIED STATIC: handler reaches the export helper chain.
 - VERIFIED RUNTIME: the fixed-seed export artifact demonstrates the downstream producer/writer chain in a reference-process run.
 
-### Combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 — RUNTIME VERIFIED (2026-12-05)
+### Combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 — RUNTIME E2E VERIFIED (2026-12-05)
 
-The combined “Export all riffs as MIDI” command now has a fresh isolated runtime capture of its callback bridge into the multi-track exporter.
+The combined “Export all riffs as MIDI” command now has a fresh native runtime capture through the real export callback and native MIDI writer, ending in a byte-verified .mid artifact.
 
 **Callback bridge**
 - 0x5357c0 installs a local callable whose concrete thunk is 0x5359e0.
 - 0x5359e0 loads the export object from this + 0x520, sets EDX = 1, and jumps directly to 0x82f9a0.
 - 0x82f9a0 is the multi-track export mode. In mode=1 it conditionally invokes 0x8baf80 for six track slots at +0x38, +0x40, +0x48, +0x50, +0x58, and +0x60, each gated by the track byte at +0x744.
-- The same callback path reaches the native MidiFile writer boundary at 0x7f6230 in the statically verified chain.
-- This distinguishes the combined exporter from 0x82f6f0, whose EDX mode selects a single track via r14 + 8*index + 0x38.
+- The path then reaches the native MidiFile writer boundary at 0x7f6230.
 
-**Fresh runtime capture**
-- An isolated Xvfb/GDB run triggered the actual visible EXPORT control in the reference UI and hit 0x5357c0.
+**Fresh native file-level capture**
+- An isolated Xvfb/Openbox/DBus runtime triggered the real visible EXPORT control in the reference UI and hit 0x5357c0.
 - The export gate at 0x5357e0 observed the local reference test-state transition 0 -> 1; this is an isolated runtime-state intervention for RE and is not a commercial license/entitlement claim.
-- The callback invocation site then entered the real 0x5359e0 thunk and reached 0x82f9a0 with mode = 1.
-- All six track slots were populated and reported +0x744 = 1; six live 0x8baf80 track transforms followed.
-- Evidence: evidence/combined_export_runtime_20261205.jsonl.
-- Regression coverage: deep_re_verify.RifferDeepRETests.test_native_combined_export_runtime_evidence.
+- The real callback entered 0x5359e0, reached 0x82f9a0 with mode = 1, and then hit 0x7f6230.
+- The file-chooser frontend was replaced only through an isolated PATH shim around zenity that returned a predetermined /tmp output path; the Riffer binary itself and system zenity were not modified. The stock zenity file-selection launch was independently observed.
+- Native output: evidence/combined_native_export_20261205.mid, 218 bytes, SHA-256 ce0da3df2def53e0d22481244ca55d1ce6bebc47c6bb781238286257db9954cf.
+- Independent byte parsing: SMF format 1, one MTrk, PPQ 960, track length 196, tempo 500000, 15 note-ons, 15 note-offs, 6 controller events, final tick 7680, and a valid FF 2F 00 end-of-track marker.
+- Runtime trace: evidence/combined_native_export_runtime_20261205.jsonl.
+- Regression coverage: deep_re_verify.RifferDeepRETests.test_native_combined_export_file_e2e plus the existing combined callback runtime test.
 
 **Confidence boundary**
 - VERIFIED STATIC: 0x5357c0 -> 0x5359e0 -> 0x82f9a0.
-- VERIFIED RUNTIME: the real combined export UI callback reaches 0x5359e0 -> 0x82f9a0 with mode=1 and fans out to all six 0x8baf80 transforms.
-- VERIFIED RUNTIME: all six track objects were enabled at +0x744 in the captured run.
-- NOT VERIFIED: this exact combined callback capture reaching 0x7f6230 and producing a native file through the normal chooser path. The file-chooser UI did not surface in the isolated Xvfb run, so the probe intentionally stops after the six-track fan-out rather than inventing file-level E2E evidence.
+- VERIFIED RUNTIME E2E: real combined EXPORT UI -> callback thunk -> multi-track export -> native writer -> non-empty native .mid artifact.
+- VERIFIED BYTES: the captured file is independently structurally valid MIDI and matches the frozen evidence hash.
+- Remaining distinction: the exact stock GTK/Zenity chooser was not used to complete the save; the chooser process itself was observed, while the final path transport used the isolated shim.
 
 ### Native MIDI producer chain `0x82f6f0 -> 0x8baf80 -> 0x8bb620` — STATIC VERIFIED (2026-12-05)
 
@@ -530,8 +531,7 @@ What is CLOSED:
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
 - the concrete producer of the raw-event iterator consumed by 0x55cd10;
-- full semantic decoding of the compact 0x8bb620 intermediate record;
-- native file-level E2E from the exact combined multi-track callback 0x5357c0 -> 0x5359e0 -> 0x82f9a0.
+- full semantic decoding of the compact 0x8bb620 intermediate record.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
@@ -1266,7 +1266,7 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 6. Clean-room serializer byte-parity matrix against captured native Riffer .mid output across the visible styles and internal factory profiles.
 
 Closed in this pass:
-- the combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 is runtime-verified, including six live 0x8baf80 track transforms; native file-level E2E for that exact combined path remains open.
+- the combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 is runtime E2E verified through the native writer and a byte-verified combined MIDI artifact.
 - `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.52/0.58/0.62` for modes 0/1/2/3 (corrected order).
@@ -1290,7 +1290,7 @@ A separate live UI probe captured the visible `Hybrid` card reaching mapper `0x8
 
 Controlled forced-input probes also reached the factory with `ESI=1` and `ESI=2`. Forced values `3..8` did not produce a stable factory capture in the same harness, so they remain unclassified rather than being treated as valid style mappings.
 
-The binary-backed verification suite now passes **107/107** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
+The binary-backed verification suite now passes **108/108** tests. The visible-style mapper test was corrected to match the actual zero-return encoding (`xor eax,eax`) rather than assuming an immediate `mov eax,0`.
 
 ## Research discipline
 

@@ -553,6 +553,109 @@ class RifferDeepRETests(unittest.TestCase):
         complete = next(row for row in rows if row["event"] == "track_transform_set_complete")
         self.assertEqual(complete["transforms"], 6)
 
+    def test_native_combined_export_file_e2e(self) -> None:
+        import hashlib
+        import json
+        import struct
+        from pathlib import Path
+
+        capture = Path(EVIDENCE / "combined_native_export_20261205.mid")
+        trace = Path(EVIDENCE / "combined_native_export_runtime_20261205.jsonl")
+        self.assertTrue(capture.is_file())
+        self.assertTrue(trace.is_file())
+
+        blob = capture.read_bytes()
+        self.assertEqual(len(blob), 218)
+        self.assertEqual(
+            hashlib.sha256(blob).hexdigest(),
+            "ce0da3df2def53e0d22481244ca55d1ce6bebc47c6bb781238286257db9954cf",
+        )
+        self.assertEqual(blob[:4], b"MThd")
+        self.assertEqual(struct.unpack(">I", blob[4:8])[0], 6)
+        self.assertEqual(struct.unpack(">HHH", blob[8:14]), (1, 1, 960))
+        self.assertEqual(blob[14:18], b"MTrk")
+
+        track_len = struct.unpack(">I", blob[18:22])[0]
+        self.assertEqual(track_len, 196)
+        self.assertEqual(22 + track_len, len(blob))
+        track = blob[22:22 + track_len]
+        self.assertEqual(track[-3:], b"\xff\x2f\x00")
+
+        data = blob[22:22 + track_len]
+        i = 0
+        abs_tick = 0
+        running = None
+        note_ons = 0
+        note_offs = 0
+        controllers = 0
+        tempo = None
+        eot = False
+
+        def vlq(buf, off):
+            value = 0
+            while True:
+                byte = buf[off]
+                off += 1
+                value = (value << 7) | (byte & 0x7f)
+                if byte < 0x80:
+                    return value, off
+
+        while i < len(data):
+            delta, i = vlq(data, i)
+            abs_tick += delta
+            status = data[i]
+            if status < 0x80:
+                self.assertIsNotNone(running)
+                status = running
+            else:
+                i += 1
+                running = status if status < 0xF0 else None
+
+            if status == 0xFF:
+                meta = data[i]
+                length, i = vlq(data, i + 1)
+                payload = data[i:i + length]
+                i += length
+                if meta == 0x51:
+                    tempo = int.from_bytes(payload, "big")
+                elif meta == 0x2F:
+                    eot = True
+                continue
+
+            if status in (0xF0, 0xF7):
+                length, i = vlq(data, i)
+                i += length
+                continue
+
+            event_type = status & 0xF0
+            payload_len = 1 if event_type in (0xC0, 0xD0) else 2
+            payload = data[i:i + payload_len]
+            i += payload_len
+            if event_type == 0x90 and payload[1] != 0:
+                note_ons += 1
+            elif event_type in (0x80, 0x90):
+                note_offs += 1
+            elif event_type == 0xB0:
+                controllers += 1
+
+        self.assertEqual(tempo, 500000)
+        self.assertEqual(note_ons, 15)
+        self.assertEqual(note_offs, 15)
+        self.assertEqual(controllers, 6)
+        self.assertEqual(abs_tick, 7680)
+        self.assertTrue(eot)
+
+        rows = [json.loads(line) for line in trace.read_text().splitlines() if line.strip()]
+        events = [row["event"] for row in rows]
+        for required in ("combined_handler", "combined_call", "combined_thunk", "multi_export", "writer", "writer_capture"):
+            self.assertIn(required, events)
+        self.assertLess(events.index("combined_handler"), events.index("combined_thunk"))
+        self.assertLess(events.index("combined_thunk"), events.index("multi_export"))
+        self.assertLess(events.index("multi_export"), events.index("writer"))
+        capture_row = next(row for row in rows if row["event"] == "writer_capture")
+        self.assertEqual(capture_row["division"], 960)
+        self.assertEqual(capture_row["track_count"], 1)
+
     def test_native_midi_producer_chain_static(self) -> None:
         export_cb = disasm(0x82F6F0, 0x82F910).lower()
         transform = disasm(0x8BAF80, 0x8BB5D0).lower()
