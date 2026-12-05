@@ -326,6 +326,57 @@ class RifferDeepRETests(unittest.TestCase):
         self.assertIn("0x89d2c0", asm)
         self.assertIn("0x89ed30", asm)
 
+    def test_native_midi_file_writer_and_export_stream_chain(self) -> None:
+        raw = BIN.read_bytes()
+        writer = disasm(0x7F6230, 0x7F65F0).lower()
+        stream = disasm(0x3F83C0, 0x3F8413).lower()
+        export_cb = disasm(0x82F6F0, 0x82F850).lower()
+        track = disasm(0x7F62F0, 0x7F6578).lower()
+
+        # Native .mid export is a concrete JUCE FileOutputStream ->
+        # MidiFile::writeTo-style chain. The writer emits the standard
+        # MThd/MTrk chunks through OutputStream virtual methods, while the
+        # track loop consumes JUCE-shaped MidiMessageSequence events.
+        self.assertIn(b"mid;midi\0", raw)
+        self.assertIn(b"mid\0", raw)
+        self.assertIn(b"audio/x-midi\0", raw)
+
+        for token in (
+            "mov\tesi, 0x4d546864",
+            "mov\tesi, 0x6",
+            "call\tqword ptr [rax + 0x58]",
+            "movsx\tesi, bp",
+            "word ptr [r14 + 0xc]",
+            "word ptr [r14 + 0x10]",
+            "movsxd\tr15, dword ptr [r14 + 0xc]",
+            "call\t0x7f62f0",
+            "mov\tesi, 0x4d54726b",
+        ):
+            self.assertIn(token, writer)
+
+        for token in (
+            "mov\tesi, 0x4d54726b",
+            "qword ptr [r12 + 0x8]",
+            "dword ptr [r12 + 0x10]",
+            "cmp\tbyte ptr [rcx], -0x1",
+            "cmp\tbyte ptr [rcx + 0x1], 0x2f",
+            "call\tqword ptr [rax + 0x30]",
+        ):
+            self.assertIn(token, track)
+
+        # 0x3f83c0 allocates the FileOutputStream object and calls its
+        # constructor at 0x3fbb90.
+        self.assertIn("mov\tedi, 0x48", stream)
+        self.assertIn("call\t0x3fbb90", stream)
+        self.assertIn("[r14 + 0x20]", stream)
+
+        # The export callback advertises .mid/.midi and eventually creates
+        # the file stream before invoking the native MIDI writer.
+        self.assertIn("0xa59b05", export_cb)
+        self.assertIn("0xa26fec", export_cb)
+        self.assertIn("call\t0x3f83c0", export_cb)
+        self.assertIn("call\t0x7f6230", export_cb)
+
     def test_generator_builds_secondary_0x18_byte_records(self) -> None:
         asm = disasm(0x8A98D0, 0x8A9960).lower()
         # The generator consumer materializes a compact secondary event

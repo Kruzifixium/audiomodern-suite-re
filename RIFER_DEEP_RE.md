@@ -372,6 +372,33 @@ The pitch path is independently visible in the same block: event +0x00 is passed
 
 The exact final serialization from this per-step note-data structure into the raw MIDI status/data byte stream remains open, but the generator's velocity field is no longer an inference from the event record alone; it has an independently verified consumer-side destination.
 
+### Native MIDI file export writer — STATIC VERIFIED (2026-12-05)
+
+The standalone .mid export path is now closed through the actual JUCE file writer at static level.
+
+**Export callback / file stream**
+- 0x82f6f0 is the export callback path. It carries the .mid;midi filter string and the mid extension string, creates the output stream through 0x3f83c0, and then invokes the native MIDI writer at 0x7f6230.
+- 0x3f83c0 allocates the 0x48-byte juce::FileOutputStream object and calls its constructor at 0x3fbb90 with an 0x8000-byte buffer size.
+- The concrete stream implementation is juce::FileOutputStream; its write path is 0x3fc0f0 and its flush/sync path is 0x3fc170.
+
+**MIDI file header**
+- 0x7f6230 writes MThd through the output stream virtual write helper at vtable offset +0x58.
+- It writes the fixed header length 6.
+- It then writes the format selector supplied by the caller, the track count from MidiFile +0x0c, and the time division from MidiFile +0x10, using the stream 16-bit write helper at vtable offset +0x48.
+- It iterates the track-pointer array and calls 0x7f62f0 once per track.
+
+**Track/chunk writer**
+- 0x7f62f0 builds each track in an in-memory output buffer first, then emits MTrk plus the final chunk length and the buffered bytes to the destination stream.
+- Track entries use the JUCE MidiMessage-shaped layout already seen elsewhere: message payload at +0x00 (or inline/heap indirection for longer messages), timestamp/order at +0x08, message length at +0x10.
+- Delta time is derived from the event timestamp, encoded as MIDI variable-length quantities, and written through the temporary stream byte writer at vtable offset +0x30.
+- Existing end-of-track messages (FF 2F) are detected. If none is present, the writer appends a zero-delta FF 2F 00 end marker before finalizing the MTrk chunk.
+- The track chunk is then emitted as MTrk + 32-bit chunk length + buffered bytes.
+
+**Confidence boundary**
+- VERIFIED STATIC: export callback -> FileOutputStream -> MidiFile writer -> MTrk track builder -> write()/flush() implementation.
+- VERIFIED STATIC: header fields, track count/time division sources, JUCE event layout consumed by the writer, delta-time variable-length encoding, EOT insertion, and chunk emission.
+- OPEN: byte-for-byte capture of an actual Riffer-generated .mid file from the live export UI and comparison against a clean-room serialization model. The export UI gate was deliberately not modified further during this step.
+
 ### Evidence boundary
 What is CLOSED:
 - the native standalone output boundary is identified;
@@ -381,12 +408,11 @@ What is CLOSED:
 - event +0x18 is verified to become the downstream MIDI/note velocity byte after a final 1..127 clamp;
 - event +0x00 is verified to feed the downstream pitch/value path.
 What is STILL OPEN:
-- the exact producer-side conversion from generator event `+0x10` and `+0x18` into the raw MIDI status/data bytes and note-off/timing behavior;
+- byte-for-byte capture of an actual exported .mid file from the live UI;
 - the concrete producer of the raw-event iterator consumed by `0x55cd10`;
-- which raw MIDI byte is populated from generated velocity versus other note attributes;
-- fixed-seed runtime conformance between generated events and the final ALSA MIDI bytes.
+- fixed-seed runtime conformance between generated events and final native MIDI bytes.
 
-This section intentionally does not claim E2E MIDI parity: the fresh UI/GDB encode probe did not obtain a clean snd_midi_event_encode hit because the reference window was recreated during the probe. The static binary path is nevertheless independently verified.
+The standalone file-writer chain is now statically verified, but this section still does not claim E2E MIDI parity because the live export UI gate was not successfully traversed in this pass.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
@@ -1090,25 +1116,26 @@ Evidence is frozen in the two branch captures plus the threshold/profile and sca
 
 ## License gate / controlled runtime unlock test — 2026-12-05
 
-The unlicensed Riffer build exposes a persistent license-manager state byte and the UI gates use that byte directly. This was analyzed for the local reference instance only; no online license service was forged. The local RE reference binary is now intentionally patched for ongoing analysis, with the pristine original preserved as `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`.
+The unlicensed Riffer build exposes a persistent license-manager state byte and the UI gates use that byte directly. This was analyzed for the local reference instance only; no online license service was forged. The current local reference binary still contains the experimental 3-byte patch at `0x85cf60`; the pristine original is preserved as `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`. Live verification in this pass shows that this byte patch does not itself write `1` back to the cached `0x2021ea0` field, so it must not be described as a verified permanent unlock.
 
 ### Static layout (VERIFIED)
 - License manager global object: `0x2021e90`.
 - Active-state field: `object +0x10`, i.e. `0x2021ea0`.
 - Initialization clears the byte (`mov byte ptr [rbx+0x10], 0`) and later reaches `0x85cf60`, where the original instruction was `mov byte ptr [rbx+0x10], al`.
-- The local RE reference is intentionally patched at `0x85cf60`: original bytes `88 43 10` are replaced by `0c 01 90` (`or al, 1; nop`), preserving instruction length and the validation call while forcing the cached active state to 1.
+- The local RE reference is patched at `0x85cf60`: original bytes `88 43 10` are replaced by `0c 01 90` (`or al, 1; nop`). Static analysis confirms the patch preserves instruction length, but the modified instructions no longer store AL into `[rbx+0x10]`; therefore the patch bytes alone do not prove an active-state write.
 - The export/preset gate at `0x5357e0` reads `0x2021ea0` and branches to the locked path when it is zero.
 - The generic string/resource comparison helper around `0x3f0b20` was **not** patched globally because it is used beyond the license path.
 
 ### Runtime test (VERIFIED)
 `riffer_license_test_shim.c` builds `/tmp/riffer-license-test-shim.so` and, via `LD_PRELOAD`, reasserts `AMLicenseManager+0x10 = 1` only in the isolated test process. The log captured a real transition `before=0 → after=1`; the reference application otherwise resets the byte during initialization, confirming that the state is live rather than a static UI constant.
 
-The earlier isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME`. The permanent RE patch was then applied directly to the local reference binary so newly launched instances inherit the unlocked state without any shim. Two clean launches were verified with `LD_PRELOAD=none`; both used the patched binary and no license dialog was returned. A focused regression test (`test_license_runtime_patch.py`) passes **2/2**, and the pristine original binary remains available at `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`.
+The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and successfully reasserted the cache field in that test process. The focused regression test (`test_license_runtime_patch.py`) verifies only the patch bytes, backup integrity, and cache-field address relationship; it does not prove a persistent runtime unlock. Current live verification reproduces the locked cache state unless a runtime shim explicitly writes the field. The pristine original binary remains available at `/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205`.
 
 `restore_riffer_reference_unlock.py` restores the pristine reference after first verifying both the backup and current patched hashes; `verify_riffer_reference_unlock.py` checks that the permanent patch bytes are present.
 
 ### Scope / confidence
-- **VERIFIED:** license-state field, writer, UI gate, permanent local binary patch, clean-launch persistence, isolated runtime harness, restore path.
+- **VERIFIED:** license-state field, writer, UI gate, experimental local patch bytes, isolated runtime shim behavior, and pristine backup/restore path.
+- **NOT VERIFIED:** that the current 3-byte binary patch alone produces a persistent unlocked runtime state or enables the export UI without the runtime shim.
 - **NOT claimed:** a valid commercial license, any server-side entitlement change, or a portable patch for unrelated binaries/builds.
 
 ## Known open RE blocks
@@ -1117,7 +1144,7 @@ The earlier isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME`.
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
 4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
-6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
+6. Byte-for-byte parity matrix against native Riffer .mid export across the visible styles and internal factory profiles.
 
 Closed in this pass:
 - `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).
