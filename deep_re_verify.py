@@ -1383,6 +1383,22 @@ class BassHooksEngineTests(unittest.TestCase):
             finally:
                 setattr(m, name, saved)
 
+    def test_bass_engine_post_stages_bit_exact(self) -> None:
+        import contextlib
+        import io
+        import riffer_bass_hooks_model as m
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = m.check(
+                str(EVIDENCE / "bass_engine_post_a.jsonl"),
+                str(EVIDENCE / "bass_engine_post_b.jsonl"),
+            )
+        outp = buf.getvalue()
+        self.assertEqual(rc, 0, outp)
+        self.assertIn("end_to_end=2/2", outp)
+        self.assertIn("bar_lists=4/4", outp)
+        self.assertIn("rng_end=2/2", outp)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

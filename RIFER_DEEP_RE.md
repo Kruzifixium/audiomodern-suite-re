@@ -935,7 +935,7 @@ With the normal negative request selector (`request +0x10 < 0`), the record inde
 
 **Engine event contract.** Bass Hooks internally builds 72-byte records (9×8-byte slots) and exports the first 56 bytes. In the shared dispatcher those seven 8-byte fields map to the common note record as follows: event[0]=start, event[1]=duration, event[2].low32=pitch, event[3].low32=style metadata, event[3].high32=tag ID, event[4].byte0=1, event[4].byte1=variation/accent flag, event[4].high32=0, event[5].low32=`round(start*4)`. The later renderer computes velocity. Tag ID 2 is observed in the runtime/UI captures as `Slide`; other tag IDs remain conservatively unnamed until their table is independently resolved.
 
-The 10 canonical runtime captures in `evidence/bass_hooks_calls.jsonl` show that the selected pattern is then subject to a later `filter + mutate + add` stage: some pattern onsets are dropped, and extra onsets are inserted. That later stage is decompiled but not yet independently bit-exact.
+The 10 canonical runtime captures in `evidence/bass_hooks_calls.jsonl` show that the selected pattern is then subject to a later `filter + mutate + add` stage: some pattern onsets are dropped, and extra onsets are inserted. That later stage is now independently bit-exact for both post branches; see the dedicated post-loop verification section below.
 
 **Evidence/model:**
 - `evidence/bass_hooks_calls.jsonl` — 10 real runtime Bass Hooks calls with the exported 56-byte events
@@ -988,7 +988,7 @@ The exact meaning of the probability thresholds and the conditions selecting the
 | `+0x44` | legato byte |
 | `+0x45` | slide byte |
 | `+0x46` | bend byte |
-| `+0x47/+0x48` | post-stage bytes (OPEN) |
+| `+0x47/+0x48` | post-stage bytes (ghost / ratchet; runtime verified below) |
 | `+0x4c` | seed |
 
 **Config fields:**
@@ -1044,6 +1044,8 @@ The exact meaning of the probability thresholds and the conditions selecting the
 |---|---|
 | `evidence/bass_engine_calls.jsonl` | 32 UI captures (INSTANT, 2 bars) |
 | `evidence/bass_engine_overrides.jsonl` | 67 override captures (`evidence/bass_engine_patches.json`: 3–8 bars, densities 0.1–0.95, grids ⅛–½, scales 1/4/7/20, profile/variant overrides, slide/bend/legato/spread off) plus the live profile and scale tables |
+| `evidence/bass_engine_post_a.jsonl` | branch-forced runtime capture with request `+0x47=1`, `+0x48=0`, density 0.95, profile 4 |
+| `evidence/bass_engine_post_b.jsonl` | branch-forced runtime capture with request `+0x47=0`, `+0x48=1`, density 0.95, profile 4 |
 
 `deep_re_verify.BassHooksEngineTests`:
 - end to end 99/99 bit-exact (padding bytes `+0x22/+0x23/+0x31..+0x33` masked);
@@ -1052,16 +1054,41 @@ The exact meaning of the probability thresholds and the conditions selecting the
 - constants and live tables checked against the binary;
 - six mutations each break the replay.
 
+### Bass Hooks post-loop stages +0x47/+0x48 — RUNTIME VERIFIED, bit-exact (2026-12-05)
+
+The previously open post-loop branches are now closed at the engine level.
+
+**request +0x47 — ghost stage, LAB_00a892b3.**
+- Active for density >= 0.55.
+- Per bar, advances the same SplitMix64 state by one gamma step and tests clamp(0.28*d + 0.12).
+- On a hit, chooses a free 1/16 slot in the current bar; when multiple slots are available, the next SplitMix64 state selects the slot modulo the free-slot count.
+- Appends a short kind-8 event at the base pitch with velocity >> 1 (minimum 1), unchanged channel, and 1/16 duration.
+
+**request +0x48 — ratchet stage, LAB_00a89b20.**
+- Active for density >= 0.68 and profile d2 > 0.
+- Per bar, advances the same SplitMix64 state and tests clamp(d2*(0.65*d + 0.35)).
+- Selects an eligible existing note with room for an onset at +1/8; when multiple candidates exist, the next SplitMix64 state selects the candidate modulo the candidate count.
+- The selected note becomes kind 3; a duplicate is added 1/8 later with velocity reduced by 7 and i24=1.
+
+Both stages preserve the exact RNG progression and feed into the existing equal-onset cleanup and length/export pass.
+
+**Independent runtime verification against the installed Riffer 4.1.0 binary:**
+- post_a=1, post_b=0: end-to-end 1/1, per-bar lists 2/2, RNG 1/1.
+- post_a=0, post_b=1: end-to-end 1/1, per-bar lists 2/2, RNG 1/1.
+- Combined post_a=1, post_b=1 case: end-to-end 1/1, per-bar lists 4/4, RNG 1/1.
+
+Evidence is frozen in evidence/bass_engine_post_a.jsonl and evidence/bass_engine_post_b.jsonl. deep_re_verify.BassHooksEngineTests contains the regression.
+
 ### Confidence
-- VERIFIED (runtime, bit-exact): the whole Bass Hooks engine path above, including routing, the dedicated SplitMix64 RNG, profile/variant selection, the 52-record pattern bank, the parser including `Y`, 67 scale vectors, pitch pool and base note, the merge/thinning/fill/shift/pick-up stages, intervals, pitch, velocity, slide, bend, lengths and export.
+- VERIFIED (runtime, bit-exact): the whole Bass Hooks engine path above, including routing, the dedicated SplitMix64 RNG, profile/variant selection, the 52-record pattern bank, the parser including `Y`, 67 scale vectors, pitch pool and base note, the merge/thinning/fill/shift/pick-up stages, intervals, pitch, velocity, slide, bend, lengths, the +0x47 ghost stage, the +0x48 ratchet stage, and export.
 - INFERRED (decompile only; not reached by any capture): config range drops and pitch caps, empty-pattern defaults, the duplicate-onset rule for `+0x20 == 0` records, the even/odd pitch tie rule (no equidistant tie captured yet), and that "Bass" (id 5) never reaches case `0x8a9c00`.
-- OPEN: the post-loop stages behind request `+0x47`/`+0x48` (decompile `LAB_00a892b3` / `LAB_00a89b20`; the model raises `NotImplementedError`), plus final wrapper parity.
+- OPEN: final wrapper parity and broader branch coverage across the remaining low-frequency post-stage threshold / scale / profile combinations.
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
-4. Exact postprocessing of ghost and Smart Randomization lanes. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
+4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
 6. Parity matrix against native Riffer MIDI export across the visible styles and internal factory profiles.
 

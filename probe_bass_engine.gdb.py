@@ -19,6 +19,11 @@ Same harness as probe_ui_config.gdb.py, but on its own display. Per call:
 RIFFER_BASS_OVERRIDE (optional) names a JSON list of patches; engine call k
 applies patches[k % len] to the request/config blocks *before* they are
 recorded, e.g. {"req": [[16, "d", 16.0], [32, "f", 0.9]], "cfg": []}.
+A patch may also carry "vec": [[start, length, cap], ...]: the records are
+written 8 KiB above the low end of the stack mapping that holds RSP
+and the config range vector (+0x20/+0x28/+0x30) is pointed at them; the
+original pointers are restored when the call returns (0x8a9265). The engine
+copies the vector at entry, so the scratch area only has to live that long.
 This exercises branches the UI defaults never reach; the recorded request is
 the patched one, so a capture is still a plain input -> output pair.
 """
@@ -94,13 +99,34 @@ class RngWatch(gdb.Breakpoint):
         return False
 
 
+def stack_mapping(addr):
+    for line in gdb.execute("info proc mappings", to_string=True).splitlines():
+        cols = line.split()
+        if len(cols) >= 2 and cols[0].startswith("0x"):
+            lo, hi = int(cols[0], 16), int(cols[1], 16)
+            if lo <= addr < hi:
+                return lo, hi
+    return None
+
+
 def apply_patch(req, cfg):
     if not PATCHES:
         return None
     patch = PATCHES[st["calls"] % len(PATCHES)]
+    st["calls"] += 1                     # advance even if this patch fails
     for key, blk in (("req", req), ("cfg", cfg)):
         for off, fmt, val in patch.get(key, []):
             inf.write_memory(blk + off, struct.pack("<" + fmt, val))
+    if patch.get("vec"):
+        rsp = reg("rsp")
+        m = stack_mapping(rsp)
+        area = m[0] + 0x2000 if m else 0
+        data = b"".join(struct.pack("<ddi4x", a, b, c) for a, b, c in patch["vec"])
+        if m is None or not area + len(data) < rsp - 0x10000:
+            raise RuntimeError("no room for the injected range vector: rsp=%#x map=%s" % (rsp, m and (hex(m[0]), hex(m[1]))))
+        st["restore"] = (cfg + 0x20, rd(cfg + 0x20, 0x18))
+        inf.write_memory(area, data)
+        inf.write_memory(cfg + 0x20, struct.pack("<3Q", area, area + len(data), area + len(data)))
     return patch
 
 
@@ -108,7 +134,6 @@ def entry():
     rsp = reg("rsp")
     req, cfg = reg("rdx"), reg("rcx")
     patch = apply_patch(req, cfg)
-    st["calls"] += 1
     vb, ve = q(cfg + 0x20), q(cfg + 0x28)
     vec = rd(vb, ve - vb).hex() if vb and 0 <= ve - vb < 0x10000 else ""
     st["cur"] = {"bp": "bass_engine", "label": label(), "request": rd(req, 0x50).hex(),
@@ -177,6 +202,9 @@ def done():
     if c is None:
         return
     st["cur"] = None
+    if st.get("restore"):
+        addr, blob = st.pop("restore")
+        inf.write_memory(addr, blob)
     if st["wp"] is not None:
         st["wp"].delete()
         st["wp"] = None

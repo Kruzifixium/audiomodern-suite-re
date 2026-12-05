@@ -17,8 +17,8 @@ RNG: one SplitMix64 state S (engine frame [rsp]).  "draw" = S += GAMMA and
 use mix(S); a unit draw is (mix >> 11) * 2^-53.  Several sites peek at
 S + 2*GAMMA / S + 3*GAMMA without storing; they are modelled explicitly.
 
-Not modelled (raise NotImplementedError): the post-loop stages behind the
-request bytes +0x47 and +0x48 (LAB_00a892b3 / LAB_00a89b20).
+Post-loop extras: request +0x47 adds ghost notes (kind 8), request +0x48
+splits notes into 1/8 ratchets (kind 3).
 
 Line references are to the Ghidra decompile of 0x984150 (scratch).
 """
@@ -373,12 +373,93 @@ def derive(q: Req, cfg: Cfg) -> Derived:
         e48=q.e90[0] * 5.0, e10=q.e90[1] * 20.0, df0=d * 0.8 + 0.2)
 
 
+class _Tap(Rng):
+    """Rng that remembers every state it takes (the post stages keep S in registers)."""
+
+    def __init__(self, state: int):
+        self.history: list[int] = []
+        super().__init__(state)
+
+    def __setattr__(self, key, value):
+        object.__setattr__(self, key, value)
+        if key == "s" and hasattr(self, "history"):
+            self.history.append(value)
+
+
+def ghost_stage(recs, q: Req, total: float, bars: int, base: int, rng: Rng) -> None:
+    """LAB_00a892b3 (request +0x47): per bar, with probability clamp(0.28d+0.12),
+    one ghost note (kind 8, base pitch, half velocity, 1/16) on a free 1/16 slot."""
+    if F32(q.dens) < F32(0.55):
+        return
+    p = clamp01(q.dens * 0.28 + 0.12)
+    gvel = max(1, q.vel >> 1)
+    for bar in range(bars):
+        s0 = rng.s
+        rng.s = (s0 + GAMMA) & MASK
+        if not unit_of(rng.s) < p:
+            continue
+        end = min(bar * 4.0 + 4.0, total) + -1e-09
+        t = bar * 4.0 + 0.25
+        cands = []
+        while t < end:
+            if not any(abs(r.on - t) < 1e-9 for r in recs):
+                cands.append(t)
+            t = t + 0.25
+        if not cands:
+            continue
+        if len(cands) >= 2:
+            rng.s = (s0 + 2 * GAMMA) & MASK
+            k = mix(rng.s) % len(cands)
+        else:
+            k = 0
+        on = cands[k]
+        recs.append(Rec(on=on, length=0.0625, pitch=base, vel=gvel, ch=q.ch, kind=8, b20=0, acc=0, i24=0,
+                        tick=lround(on * 4.0), bend=0, slide=0, slide_from=60, accent=0, flag=0, d0=0.5))
+
+
+def ratchet_stage(recs, q: Req, total: float, bars: int, prof, rng: Rng) -> None:
+    """LAB_00a89b20 (request +0x48): per bar, with probability clamp(d2*(0.65d+0.35)),
+    one note of the bar becomes kind 3 and gets a copy 1/8 later at velocity-7."""
+    d2 = prof[2]
+    if F32(q.dens) < F32(0.68) or not d2 > 0.0:
+        return
+    recs.sort(key=lambda r: r.on)
+    p = clamp01(d2 * (q.dens * 0.65 + 0.35))
+    limit_total = total + -1e-09
+    for bar in range(bars):
+        s0 = rng.s
+        rng.s = (s0 + GAMMA) & MASK
+        if not unit_of(rng.s) < p or not recs:
+            continue
+        n = len(recs)
+        cands = []
+        for j, r in enumerate(recs):
+            if r.b20 and r.kind != 8 and math.floor(r.on * 0.25) == bar:
+                lim = recs[j + 1].on + -1e-09 if j + 1 < n else limit_total
+                t = r.on + 0.125
+                if t < lim and t < limit_total:
+                    cands.append(j)
+        if not cands:
+            continue
+        if len(cands) >= 2:
+            rng.s = (s0 + 2 * GAMMA) & MASK
+            k = mix(rng.s) % len(cands)
+        else:
+            k = 0
+        r = recs[cands[k]]
+        r.kind, r.i24, r.accent = 3, 0, 0
+        new = Rec(**r.__dict__)
+        new.on = c_round((r.on + 0.125) * 16.0) * 0.0625
+        new.vel = min(max(r.vel, 8), 134) - 7
+        new.i24 = 1
+        recs.append(new)
+        recs.sort(key=lambda x: (x.on, x.i24))
+
+
 def engine(request: bytes, config: bytes, config_vec: bytes = b"", trace: dict | None = None):
     """Return the exported 0x38-byte events (as Rec list) for one engine call."""
     q = parse_request(request)
     cfg = parse_config(config, config_vec)
-    if q.post_a or q.post_b:
-        raise NotImplementedError("post-loop stages behind request +0x47/+0x48 are not modelled")
     tr = trace if trace is not None else {}
     rng = Rng(q.seed + GAMMA)
     pid = pick_profile(q, cfg, rng)
@@ -685,6 +766,14 @@ def engine(request: bytes, config: bytes, config_vec: bytes = b"", trace: dict |
     if not recs:
         recs = [Rec(on=0.0, length=min(grid, total), pitch=base, vel=q.vel, ch=q.ch, kind=0, b20=1,
                     acc=0, i24=0, tick=0, bend=0, slide=0, slide_from=60, accent=0, flag=pflag, d0=d0)]
+    tr["rng_loop_end"] = rng.s
+    post = _Tap(rng.s)
+    if q.post_a:
+        ghost_stage(recs, q, total, bars, base, post)
+    if q.post_b:
+        ratchet_stage(recs, q, total, bars, prof, post)
+    rng.s = post.s
+    tr["post_states"] = post.history
     tr["records"] = [Rec(**r.__dict__) for r in recs]
     recs.sort(key=lambda r: (r.on, r.i24))
     k = 1
@@ -763,6 +852,9 @@ def masked(blob: bytes) -> bytes:
     return bytes(b & PAD_MASK[k % 0x38] for k, b in enumerate(blob))
 
 
+POST_PC = 0x989290     # first instruction after the per-bar loop's stores (ghost stage 0x9892b3)
+
+
 def check(*paths: str) -> int:
     """Replay captures of probe_bass_engine.gdb.py; print counters, return 0 iff all match."""
     import json
@@ -789,8 +881,11 @@ def check(*paths: str) -> int:
                 bars_ok += sorted((round(o, 9), i, s, a) for o, i, s, a in cap) == \
                     sorted((round(o, 9), i, int(s), int(a)) for o, i, s, a in b["sorted"])
             seed = struct.unpack_from("<I", bytes.fromhex(c["request"]), 0x4C)[0]
-            states = [s for _, s in c["draws"] if ((s - seed) * pow(GAMMA, -1, 1 << 64)) % (1 << 64) < 1 << 20]
-            rng_ok += bool(states) and states[-1] == tr["rng_end"]
+            states = [(pc, s) for pc, s in c["draws"]
+                      if ((s - seed) * pow(GAMMA, -1, 1 << 64)) % (1 << 64) < 1 << 20]
+            loop = [s for pc, s in states if pc < POST_PC]
+            post = [s for pc, s in states if pc >= POST_PC]
+            rng_ok += bool(loop) and loop[-1] == tr["rng_loop_end"] and all(s in tr["post_states"] for s in post)
     print(f"end_to_end={ok}/{total} bar_lists={bars_ok}/{bars_total} rng_end={rng_ok}/{total}")
     return 0 if total and ok == total and bars_ok == bars_total and rng_ok == total else 1
 
