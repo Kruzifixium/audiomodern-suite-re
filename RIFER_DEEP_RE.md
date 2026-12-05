@@ -1084,6 +1084,26 @@ Evidence is frozen in evidence/bass_engine_post_a.jsonl and evidence/bass_engine
 - INFERRED (decompile only; not reached by any capture): config range drops and pitch caps, empty-pattern defaults, the duplicate-onset rule for `+0x20 == 0` records, the even/odd pitch tie rule (no equidistant tie captured yet), and that "Bass" (id 5) never reaches case `0x8a9c00`.
 - OPEN: final wrapper parity and broader branch coverage across the remaining low-frequency post-stage threshold / scale / profile combinations.
 
+## License gate / controlled runtime unlock test — 2026-12-05
+
+The unlicensed Riffer build exposes a persistent license-manager state byte and the UI gates use that byte directly. This was analyzed only for the local reference instance; the shipped binary was **not modified** and no online license service was forged.
+
+### Static layout (VERIFIED)
+- License manager global object: `0x2021e90`.
+- Active-state field: `object +0x10`, i.e. `0x2021ea0`.
+- Initialization clears the byte (`mov byte ptr [rbx+0x10], 0`) and later stores the result of the license-validation path at `0x85cf60` (`mov byte ptr [rbx+0x10], al`).
+- The export/preset gate at `0x5357e0` reads `0x2021ea0` and branches to the locked path when it is zero.
+- The generic string/resource comparison helper around `0x3f0b20` was **not** patched globally because it is used beyond the license path.
+
+### Runtime test (VERIFIED)
+`riffer_license_test_shim.c` builds `/tmp/riffer-license-test-shim.so` and, via `LD_PRELOAD`, reasserts `AMLicenseManager+0x10 = 1` only in the isolated test process. The log captured a real transition `before=0 → after=1`; the reference application otherwise resets the byte during initialization, confirming that the state is live rather than a static UI constant.
+
+The test instance used an isolated `HOME`/`XDG_CONFIG_HOME`, so no user license/config state was modified. The popup disappeared after the controlled state change, and the UI exposed the `EXPORT` path instead of immediately returning to the lock dialog. A focused regression test (`test_license_runtime_patch.py`) passes **2/2** and verifies the binary offsets/bytes without altering the reference executable.
+
+### Scope / confidence
+- **VERIFIED:** license-state field, writer, UI gate, runtime in-memory activation, isolated test harness.
+- **NOT claimed:** a valid commercial license, persistence across clean launches, or any production entitlement change.
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
