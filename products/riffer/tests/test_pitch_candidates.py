@@ -1,3 +1,6 @@
+import json
+import os
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -38,6 +41,25 @@ class PitchCandidateTableTests(unittest.TestCase):
     def test_out_of_range_selectors_follow_native_default_case(self):
         for selector in (-1, 10, 0xFFFFFFFF, 1000):
             self.assertEqual(pitch_candidates(selector), PITCH_CANDIDATES[1])
+
+    def test_native_runtime_matrices_use_captured_scale_class(self):
+        evidence = os.environ.get("RIFFER_EVIDENCE_DIR")
+        if not evidence:
+            self.skipTest("native runtime evidence is external; set RIFFER_EVIDENCE_DIR")
+        root = Path(evidence)
+        expected = {"event_shaper_matrix.jsonl": 192, "event_shaper_gate.jsonl": 175}
+        for name, count in expected.items():
+            rows = []
+            with (root / name).open(encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        row = json.loads(line)
+                        if "cfg" in row:
+                            rows.append(row)
+            self.assertEqual(len(rows), count, name)
+            selectors = {struct.unpack_from("<i", bytes.fromhex(row["cfg"]), 4)[0] for row in rows}
+            self.assertEqual(selectors, {1}, name)
+            self.assertEqual(pitch_candidates(1), PITCH_CANDIDATES[1])
 
     def test_valid_selector_preserves_case(self):
         for selector, table in enumerate(PITCH_CANDIDATES):
