@@ -791,6 +791,22 @@ The replay fails if the swing base, the mapper, the length table, the velocity o
 
 ## Style algorithms — 2026-12-04
 
+### Multi-seed clean-room style parity — VERIFIED 2026-12-06
+
+The native style-family captures now have direct clean-room model receipts across five independently instrumented style paths:
+
+- Guitar: 62 native captures, 1,142 render calls, end-to-end parity 62/62, model failures 0; captured pattern/template families 0,1,3,4,5.
+- Hook: 44 native captures, 301 rendered events, model failures 0.
+- Lead Arps: 94 native captures, 420 rendered events, end-to-end parity 94/94, rhythm-stage coverage 58 captures, model failures 0.
+- Neon Drive: 114 native engine runs, model failures 0, patterns 2,3,4,6,8,9,10,11,12,14,16,17,18,19 and gate modes 1,2.
+- Rubycon Loop: 74 native engine runs, model failures 0, patterns 1..10, gate modes 1,2, with 33 runs exercising slot-swaps.
+
+The captures come from repeated INSTANT generations rather than one frozen single-run trace. Style byte-state is unique across all Guitar and Lead Arps captures, and the Neon/Rubycon parameter receipts contain 188 distinct seed values across 192 engine records.
+
+Canonical clean-room regression: products/riffer/tests/test_style_model_receipts.py
+
+This closes generator-level multi-seed/style parity for the five modeled style families. It does not yet close the separate native .mid serializer breadth matrix across every style/profile combination.
+
 Question: what does each visible style run, and which of those algorithms can be reproduced exactly?
 
 ### Routing in `0x8a8410` (STATIC VERIFIED, RUNTIME CONFIRMED)
@@ -1364,9 +1380,9 @@ Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 ## Known open RE blocks
 1. Descriptor lanes +0x34/+0x38/+0x3c have runtime differential closure; +0x4c is exercised but its output activation semantics remain open. Exact product/UI labels and descriptor +0x0a naming remain intentionally neutral.
-2. Broader multi-seed/style native MIDI parity and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is CLOSED.
+2. Generator-level multi-seed/style parity is CLOSED for Guitar, Hook, Lead Arps, Neon Drive and Rubycon Loop. Remaining: native .mid serializer breadth across style/profile combinations and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is CLOSED.
 3. Remaining postprocessing/ghost/Smart Randomization behavior outside the already verified Bass Hooks stages, including runtime activation of the root fallback at 0x8daa60.
-4. Runtime capture of generator input/output across controlled real UI states and seeds, especially the currently under-exercised rare style/profile branches.
+4. Runtime capture of generator input/output for rare style/profile branches and unusual configurations that are not represented in the current native receipts.
 5. Clean-room serializer byte-parity matrix against native Riffer .mid output across visible styles and internal factory profiles.
 
 Closed in this pass:
