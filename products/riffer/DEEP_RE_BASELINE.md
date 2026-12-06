@@ -484,7 +484,25 @@ The remaining generator-to-MIDI boundary is now narrowed to a concrete native ex
 - The emitted positions are s*100 + 100*i/N for i = 1..N-1, with strict interior tests start < position < end.
 - The helper appends IEEE-754 doubles to a vector and then passes the resulting range to the downstream ordering/unique helper at 0x8ec020.
 - The constant at 0xa0e6d8 was independently read as 100.0, confirming the 100/N spacing factor.
-- This is therefore a subdivision-position generator, not a velocity quantizer and not a raw MIDI record constructor.
+- This is the first stage of a compound event materializer: it generates subdivision positions, then continues into position normalization and final MIDI Note-On construction within the same helper.
+
+
+### 2026-12-06 refinement — compact event materializer
+
+The earlier wording above was too narrow. Fresh disassembly of the pristine 4.1.0 ELF closes the downstream half of `0x8bb620`:
+
+- After the subdivision positions are sorted and uniqued, each surviving position is normalized relative to an object rooted at the temporary transform context.
+- A 16-entry double threshold table at `context + 0x18` selects an integer bucket `0..15`.
+- The saved caller `EDX` value, which is `descriptor +0x04`, is passed to virtual vtable slot `+0x70`; its return becomes the second MIDI data byte input (`EDX`) of the final constructor.
+- The second virtual call at vtable slot `+0x78` supplies the status-selector input (`ESI`).
+- The original caller `ECX` value is preserved and becomes the final MIDI data-byte-2 input.
+- `0x7f8e60` then constructs a 3-byte Note-On message: status family `0x90`, masked data byte 1, and clamped data byte 2.
+
+Thus the verified local chain is:
+
+`[start,end] -> subdivision positions -> normalization/16-way bucket -> virtual selectors -> 3-byte MIDI Note-On`
+
+Exact semantics of vtable slots `+0x70`, `+0x78`, and the 16 threshold values remain open. The higher-level upstream mapping that creates `[start,end]` also remains open.
 
 **Probe.** `probe_midi_track_transform.gdb.py` is the reusable runtime probe for exactly these four boundaries: `0x82f6f0`, `0x8baf80`, `0x8bb620`, and `0x7f6230`. It records the track fields, packed event input, and final `MidiFile` header when a real export is triggered.
 
@@ -539,7 +557,8 @@ What is CLOSED:
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
 - multi-seed fixed-seed parity from the generator state through the final native MIDI artifact;
-- exact higher-level semantic mapping of the generator upstream event/descriptor records into the 0x8bb620 [start,end] subdivision request.
+- exact semantics of vtable slots `+0x70` / `+0x78` and the 16-entry threshold table;
+- exact higher-level semantic mapping of the generator upstream event/descriptor records into the `0x8bb620` `[start,end]` subdivision request.
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
