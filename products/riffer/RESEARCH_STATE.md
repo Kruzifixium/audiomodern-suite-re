@@ -38,6 +38,14 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Commit `5873661` pushed to `origin/main`.
 - This closes test portability only. It does not close the remaining runtime semantics in `0x8e73xx` or the generator as a whole. Static pitch-candidate tables were subsequently mapped on 2026-12-06; runtime selector and full formula parity remain open.
 
+## Pitch candidate update — 2026-12-06
+
+- Corrected the prior misclassification of `0x8e7b30`: it allocates one of ten signed `int32` pitch-candidate arrays; selector comes from normalized generator config `+0x04` (scale class).
+- Added the clean-room table model and regression tests, including the native default for selectors outside `0..9`. The existing UI-config mapping resolves its visible scale IDs into this table domain.
+- Runtime cross-check: captured event-shaper matrices show config `+0x04 = 1` for 192 baseline and 175 gate rows. Other selector arrays are statically decoded; all visible-scale runtime cases and full note formula parity remain open.
+- Suite tests: 33 passed with `RIFFER_EVIDENCE_DIR` set; the full source verification suite ran 112 tests and passed.
+- Commits pushed: `22e377f` (table mapping), `c675cf9` (scale-class connection).
+
 ## Evidence policy
 
 Raw runtime logs, generated MIDI files, proprietary binaries, installer archives and factory preset content stay in the local research checkout unless there is a clear, legally appropriate reason to publish them. This repository stores reproducible models, tests and factual research notes.
