@@ -1302,9 +1302,22 @@ The previously open root fallback is now structurally closed.
 The exact UI/domain names of the three integer constraints remain open.
 Canonical receipt: products/riffer/docs/ROOT_FALLBACK_2026-12-06.md.
 
+## Fixed-seed MIDI timing closure — 2026-12-06
+
+The native fixed-seed path is no longer an unresolved final timing boundary.
+
+The existing runtime receipt verifies 22 upstream 0x8bb620 packed records against
+22 native MIDI note pairs with exact 12/5 scaling for both note start and note
+duration. The clean-room writer is independently byte-parity verified.
+
+Remaining timing work is breadth: multi-seed/style coverage and semantic decoding
+of the remaining upstream compact record fields.
+
+Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
-2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
+2. Broader multi-seed/style MIDI timing parity and remaining semantic decoding of compact 0x8bb620 fields. Fixed-seed note-off/start timing is closed.
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
 4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.

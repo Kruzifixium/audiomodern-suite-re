@@ -17,7 +17,7 @@ The prior Riffer research checkout is the local deep-research/evidence lab and c
 
 ## Still open / highest-value
 
-1. Remaining generator/profile semantics: descriptor lanes +0x34/+0x38/+0x3c/+0x4c are structurally verified; the 0x8daa60 root fallback is now structurally verified as a bounded ordered-note lookup; exact product/UI names and runtime one-variable parity remain open.
+1. Remaining generator/profile semantics: descriptor lanes +0x34/+0x38/+0x3c/+0x4c are structurally verified; the 0x8daa60 root fallback is structurally verified as a bounded ordered-note lookup; exact product/UI names and runtime one-variable parity remain open.
 2. CLOSED: `0x8e7290` pitch formula and all ten candidate selectors now match controlled runtime captures (120/120 across selectors 0..9).
 3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
 4. Then move to Soundbox Group-S → preset/state → engine/audio.
@@ -45,6 +45,22 @@ The prior Riffer research checkout is the local deep-research/evidence lab and c
 - Runtime cross-check: captured event-shaper matrices show config `+0x04 = 1` for 192 baseline and 175 gate rows. A controlled runtime override then exercised every selector 0 through 9 and matched 120/120 event pitch values; the full formula and selector domain are closed. UI scale-to-class mapping is separately modeled; visible style/profile semantics remain open.
 - Suite tests: 40 passed with `RIFFER_EVIDENCE_DIR` set; runtime pitch regression covers the 493 baseline/gate records and 120 all-selector records. The full source verification suite ran 112 tests and passed.
 - Commits pushed: `22e377f` (table mapping), `c675cf9` (scale-class connection).
+
+## Fixed-seed MIDI timing closure — 2026-12-06
+
+The native fixed-seed path now has explicit runtime timing parity at the final
+MIDI note boundary:
+
+- 22 packed 0x8bb620 records;
+- 22 native note pairs;
+- exact 12/5 start conversion;
+- exact 12/5 duration conversion;
+- clean-room/native writer parity.
+
+Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
+
+Universal multi-seed/style timing breadth and the remaining semantic mapping of
+the compact 0x8bb620 records remain open.
 
 ## Evidence policy
 
