@@ -66,7 +66,7 @@ Priority path:
 - Verify audible behavior with controlled probes.
 - Record serialization and parameter mappings.
 
-**Current:** P0; next major product track after Riffer's current closure work.
+**Current:** codec and runtime import/load/audio boundaries are verified; Group-S field semantics remain open. See `products/soundbox/RESEARCH_STATE.md`.
 
 ### M3 — First Shared Core
 **Goal:** distinguish genuinely shared Audiomodern infrastructure from product-specific code.
@@ -130,7 +130,7 @@ Completion requires:
 5. Keep the already-closed MIDI export pipeline as a regression anchor.
 
 ### P0 — Soundbox
-After the Riffer critical generator path is sufficiently closed:
+Current parallel evidence-backed work (without claiming Riffer closure):
 
 1. Group-S characterization.
 2. Preset → engine-state mapping.
