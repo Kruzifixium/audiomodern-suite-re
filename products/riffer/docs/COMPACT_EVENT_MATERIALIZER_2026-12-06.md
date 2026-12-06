@@ -16,6 +16,29 @@ The track transform at 0x8bbaf80 calls 0x8bb620 with:
 
 The selected/clamped byte is preserved through 0x8bb620 and later passed to the MIDI message helper as its third semantic input.
 
+## Upstream compact-record contract
+
+The native transform constructs the packed request immediately before calling 0x8bb620.
+
+The per-event compact record is eight bytes at the active record pointer:
+
+- +0x00: 16-bit start position;
+- +0x02: 16-bit raw duration/span;
+- +0x04: pitch/descriptor byte consumed as a separate MIDI argument;
+- +0x05: record state byte.
+
+The final packed request is built after the record's timing fields have passed the track/gate shaping logic. Runtime capture at the final pack site shows:
+
+- packed start == record +0x00;
+- packed end - packed start == record +0x02;
+- packed end == packed start + record +0x02.
+
+The observed relationship held for all 18 paired pre-pack/post-pack records in the 2026-12-06 capture.
+
+This is the exact upstream representation contract at the 0x8bb620 boundary. It is separate from the later semantic meaning of the pitch/descriptor byte at +0x04.
+
+Evidence: virtual_slot_runtime_pack2_20261206.jsonl (275 rows, SHA-256 35665b24353e6b30ccc1ca6c4fbcc7d470611849ddb51f7be6fd696ca4e6fe90).
+
 ## Stage 1 — subdivision positions
 
 The existing model remains correct for the first stage:
@@ -36,10 +59,30 @@ For every surviving position:
 
 1. the position is normalized relative to a context object rooted at the temporary transform object;
 2. a base integer value and a scalar double are loaded from that context;
-3. the normalized value is compared against a 16-entry threshold table at context + 0x18;
+3. the normalized value is compared against sixteen doubles at context + 0x18;
 4. the first matching bucket is materialized as an integer 0..15.
 
-The exact user-facing meaning of this 16-way table remains OPEN.
+### Threshold storage is a zeroed export scratch buffer
+
+The earlier interpretation of these sixteen doubles as a semantic product threshold table was too strong.
+
+At the start of track transform 0x8baf80 the function:
+
+- sets r12 = rsp + 0xd8;
+- calls memset(r12, 0, 0x4000);
+- stores that scratch pointer at [rsp + 0xc0].
+
+The compact-materializer context later uses that same pointer as the source for context + 0x18. No writes into the first sixteen doubles occur before the comparisons in the native export path.
+
+Runtime evidence captured fifteen slot-0x70 calls and observed all sixteen threshold values as exactly 0.0 on every call. The normalized values were non-negative in those captures, so the first bucket is selected deterministically.
+
+Therefore, for the verified native export path:
+
+- the 16-entry region is a zero-initialized scratch array, not a recovered user-facing threshold table;
+- the effective normalization bucket is deterministically 0;
+- no musical/product semantic label should be attached to the sixteen slots.
+
+Evidence: virtual_slot_runtime_deep2_20261206.jsonl (102 rows, SHA-256 8825fe02ae9a89c337f813681d24fab78f0109f78c6680552e88f0d1cc6658cc).
 
 ## Stage 3 — AMSequencer pitch/channel selectors
 
@@ -102,12 +145,14 @@ packed [start,end] -> fractional positions -> normalized 16-way bucket -> virtua
 - slot +0x70 concrete target and exact pitch-mapping formula;
 - slot +0x78 concrete target and exact channel-table lookup;
 - downstream mapping into the 3-byte MIDI Note-On constructor;
-- live runtime parity for both virtual dispatches.
+- live runtime parity for both virtual dispatches;
+- the sixteen-entry threshold region as zero-initialized export scratch with effective bucket 0;
+- exact upstream compact-record -> [start,end] packing contract.
 
 **STILL OPEN**
 
-- exact meaning/source ownership of the 16 threshold values at context +0x18;
 - broader multi-seed / multi-style parity;
-- exact higher-level creation of the upstream [start,end] request.
+- higher-level semantic meaning of the compact record's +0x04 pitch/descriptor byte;
+- remaining generator/profile semantic names and rare branches elsewhere in the Suite.
 
 This refinement supersedes the narrower wording that 0x8bb620 was only a subdivision-position generator.

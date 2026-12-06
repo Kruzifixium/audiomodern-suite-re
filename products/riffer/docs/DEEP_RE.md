@@ -492,7 +492,7 @@ The remaining generator-to-MIDI boundary is now narrowed to a concrete native ex
 The earlier wording above was too narrow. Fresh disassembly of the pristine 4.1.0 ELF closes the downstream half of `0x8bb620`:
 
 - After the subdivision positions are sorted and uniqued, each surviving position is normalized relative to an object rooted at the temporary transform context.
-- A 16-entry double threshold table at `context + 0x18` selects an integer bucket `0..15`.
+- Sixteen doubles at `context + 0x18` are read as the candidate bucket thresholds, but the verified native export path points them into a zero-initialized scratch region created by `0x8baf80` (`rsp+0xd8`, `memset(..., 0, 0x4000)`). Runtime evidence observed all sixteen values as `0.0`, so the effective bucket is deterministically 0 for the captured non-negative normalized values.
 - The downstream object is an `AMSequencer` instance. Its vtable address point is `0x1ff8330`, confirmed by runtime vptr and RTTI name `11AMSequencer`.
 - Virtual slot `+0x70` targets `0x8baa70` and is a MIDI pitch mapper. Its exact local formula is:
   `clamp(0,127, pitch_in + [track+0x1b20] + 12*[*(track+0x898)+0x8e1fe] - 24)`.
@@ -502,6 +502,9 @@ The earlier wording above was too narrow. Fresh disassembly of the pristine 4.1.
   This value is passed as `ESI` to the final MIDI constructor and therefore selects the MIDI channel/status nibble.
 - The original caller `ECX` value is preserved and becomes the final MIDI data-byte-2 input.
 - `0x7f8e60` then constructs a 3-byte Note-On message: status family `0x90`, masked pitch byte and clamped data byte 2.
+- Immediately upstream, the native transform's compact event record is eight bytes: `+0x00` start, `+0x02` raw duration/span, `+0x04` pitch/descriptor byte, `+0x05` state byte.
+- At the final pack site, runtime evidence shows `packed_start == record+0x00` and `packed_end-packed_start == record+0x02` for all 18 paired captures. Thus the `0x8bb620` request is not a mysterious newly-created timing domain: it is the compact record's start/span pair packed into one 64-bit [start,end] request.
+- The already-verified fixed-seed native timing conversion is `packed * 12/5 -> 960 PPQ`, so the packed timing domain is exactly 400 units per beat.
 
 Runtime evidence from the isolated native export callback captured 26 slot `+0x70` calls/returns and 26 slot `+0x78` calls/returns. The slot `+0x70` formula matched all 26 returned pitches with zero mismatches.
 
@@ -509,7 +512,7 @@ Thus the verified local chain is:
 
 `[start,end] -> subdivision positions -> normalization/16-way bucket -> AMSequencer pitch mapper -> AMSequencer channel lookup -> 3-byte MIDI Note-On`
 
-The 16 threshold values and the higher-level upstream mapping that creates `[start,end]` remain open.
+The threshold scratch region and the compact record -> [start,end] packing contract are closed for the verified native export path. The semantic meaning of compact record +0x04 and broader multi-seed/style parity remain open.
 
 **Probe.** `probe_midi_track_transform.gdb.py` is the reusable runtime probe for exactly these four boundaries: `0x82f6f0`, `0x8baf80`, `0x8bb620`, and `0x7f6230`. It records the track fields, packed event input, and final `MidiFile` header when a real export is triggered.
 
@@ -519,7 +522,7 @@ The 16 threshold values and the higher-level upstream mapping that creates `[sta
 - VERIFIED RUNTIME: the fixed-seed runtime artifact `evidence/fixed_seed_remote_chain_20261205.jsonl` captures `generator_entry -> 0x8baf80 track_transform -> 0x8bb620 packed-input -> 0x3f83c0 stream -> 0x7f6230 writer` in one export run. The same run records a fixed post-generator seed value `0x12345678` and six track transforms.
 - VERIFIED RUNTIME E2E: a later fixed-seed run captured 20 final `note_on` records at the downstream MIDI consumer and the writer simultaneously. After sorting by absolute tick, `(tick, channel, pitch, velocity)` matched the 20 Note-On tuples in the resulting native MIDI byte-for-byte.
 - Evidence: `evidence/fixed_seed_final_note_on_20261205.jsonl` + `evidence/fixed_seed_final_note_map_20261205.mid`.
-- The remaining 0x8bb620 packed-input records are therefore upstream representation details, not an unresolved export-output boundary.
+- The compact record -> packed [start,end] representation is now directly verified; the remaining export gap is breadth across seeds/styles and semantic interpretation of non-timing compact fields.
 
 ### Event-shaper 0x30-byte record schema — VERIFIED STATIC + RUNTIME (2026-12-05)
 
@@ -1337,24 +1340,23 @@ The existing runtime receipt verifies 22 upstream 0x8bb620 packed records agains
 duration. The clean-room writer is independently byte-parity verified.
 
 Remaining timing work is breadth: multi-seed/style coverage and semantic decoding
-of the remaining upstream compact record fields.
+of the remaining non-timing compact record fields.
 
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 ## Known open RE blocks
-1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
-2. Broader multi-seed/style MIDI timing parity and remaining semantic decoding of compact 0x8bb620 fields. Fixed-seed note-off/start timing is closed.
-3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
-4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
-5. Runtime capture of generator input/output for fixed real UI states and seeds.
-6. Clean-room serializer byte-parity matrix against captured native Riffer .mid output across the visible styles and internal factory profiles.
+1. Descriptor lanes +0x34/+0x38/+0x3c/+0x4c are functionally closed at the binary data-flow level. Still open: exact product/UI labels and one-variable runtime differential parity for all four lanes.
+2. Broader multi-seed/style native MIDI parity and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is now CLOSED.
+3. Remaining postprocessing/ghost/Smart Randomization behavior outside the already verified Bass Hooks stages, including runtime activation of the root fallback at 0x8daa60.
+4. Runtime capture of generator input/output across controlled real UI states and seeds, especially the currently under-exercised rare style/profile branches.
+5. Clean-room serializer byte-parity matrix against native Riffer .mid output across visible styles and internal factory profiles.
 
 Closed in this pass:
 - the combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 is runtime E2E verified through the native writer and a byte-verified combined MIDI artifact.
 - `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).
 - `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.52/0.58/0.62` for modes 0/1/2/3 (corrected order).
-- event `+0x10` is an internal note-length/duration parameter: `0x8a8da7` rescales it and passes it with the event start to `0x89d2c0`; final MIDI note-off timing remains a separate parity question.
+- event `+0x10` is an internal note-length/duration parameter: `0x8a8da7` rescales it and passes it with the event start to `0x89d2c0`; fixed-seed native note-off timing is CLOSED with exact 12/5 parity.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
 - Neon Drive and Rubycon Loop share `0x8a800a` but use an explicit ID split with selector values `0.35` and `0.25` respectively.
 - the visible Hybrid card was captured in the live UI as mapper input `"Hybrid"` and the mapper returned ID `5` in a dedicated GDB finish probe.

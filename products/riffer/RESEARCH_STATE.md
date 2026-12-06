@@ -60,12 +60,19 @@ MIDI note boundary:
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 Universal multi-seed/style timing breadth remains open. The compact 0x8bb620
-helper is now closed through its AMSequencer virtual selector boundary:
-subdivision positions are normalized through a 16-entry threshold table, then
-passed through AMSequencer +0x70 (exact MIDI pitch mapper) and +0x78 (exact MIDI
-channel lookup) into the 0x7f8e60 3-byte Note-On constructor.
-The 16-entry threshold table and higher-level upstream creation of the [start,end]
-request remain open.
+helper is now closed through its full verified native export boundary:
+subdivision positions are normalized through a zero-initialized scratch region
+whose effective bucket is 0, then passed through AMSequencer +0x70 (exact MIDI
+pitch mapper) and +0x78 (exact MIDI channel lookup) into the 0x7f8e60 3-byte
+Note-On constructor.
+
+The upstream compact timing contract is also closed: the eight-byte source
+record uses +0x00 as start and +0x02 as duration/span, and the final packed
+request is exactly [start, start+duration]. Direct runtime evidence matched all
+18 paired pre-pack/post-pack records.
+
+Still open here: broader multi-seed/style native parity and the semantic meaning
+of compact record +0x04/+0x05.
 
 ## Evidence policy
 

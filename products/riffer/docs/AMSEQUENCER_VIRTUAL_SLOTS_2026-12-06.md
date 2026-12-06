@@ -122,18 +122,33 @@ The probe then invokes the actual export callback context constructed by Riffer 
 
 ## Evidence receipt
 
-External raw evidence remains in the standalone research checkout:
+External raw evidence remains in the standalone research checkout.
+
+Base virtual-selector capture:
 
 /home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/virtual_slot_runtime_20261206.jsonl
-
-Current capture:
 
 - 111 JSONL rows
 - SHA-256: 349d08e8ed32d92fe858c92c9c4abe637207716e66643e3617cbc6e12110db3f
 - 26 slot +0x70 calls/returns
 - 26 slot +0x78 calls/returns
-- startup license transition 0 -> 1
-- real callback path through 0x5357c0 -> 0x5359e0 -> 0x82f9a0
+
+Deep threshold capture:
+
+/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/virtual_slot_runtime_deep2_20261206.jsonl
+
+- 102 JSONL rows
+- SHA-256: 8825fe02ae9a89c337f813681d24fab78f0109f78c6680552e88f0d1cc6658cc
+- 15 slot +0x70 calls with all sixteen threshold doubles equal to 0.0
+
+Compact pack capture:
+
+/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/virtual_slot_runtime_pack2_20261206.jsonl
+
+- 275 JSONL rows
+- SHA-256: 35665b24353e6b30ccc1ca6c4fbcc7d470611849ddb51f7be6fd696ca4e6fe90
+- 18 paired pre-pack/post-pack records
+- exact record +0x00/+0x02 -> packed start/end mapping
 
 ## Confidence boundary
 
@@ -143,11 +158,12 @@ CLOSED
 - slot +0x70 target and exact pitch formula;
 - slot +0x78 target and exact channel-table lookup;
 - downstream mapping into the 3-byte MIDI Note-On constructor;
-- live runtime parity for the two virtual dispatches.
+- live runtime parity for the two virtual dispatches;
+- the sixteen-entry threshold region as zero-initialized export scratch with effective bucket 0;
+- exact compact-record +0x00/+0x02 -> packed [start,end] export contract.
 
 STILL OPEN
 
 - product/UI semantic names for the internal pitch-adjust and scale-byte fields;
-- exact ownership/semantic meaning of the 16-entry threshold table at the compact materializer context;
 - broader multi-seed/multi-style parity;
-- higher-level semantic mapping of the upstream [start,end] compact request.
+- higher-level meaning of compact-record +0x04 and remaining generator/profile semantic names.

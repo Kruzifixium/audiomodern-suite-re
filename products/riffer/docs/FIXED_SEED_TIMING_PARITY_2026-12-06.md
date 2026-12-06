@@ -27,8 +27,12 @@ reference-process path.
 This does not prove universal parity across every generator seed, style, profile,
 or unusual timing configuration.
 
+The upstream timing representation itself is now closed further than this fixed-
+seed receipt alone: direct runtime capture shows the native compact record's
++0x00/+0x02 fields are copied into the 0x8bb620 packed [start,end] request as
+start and start+duration.
+
 The remaining exactness work is:
 
-1. broader multi-seed / multi-style timing coverage;
-2. semantic decoding of the upstream compact 0x8bb620 record fields beyond the
-   already verified start/end timing contract.
+1. broader multi-seed / multi-style native timing and serializer coverage;
+2. semantic decoding of non-timing compact record fields, especially +0x04/+0x05.

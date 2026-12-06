@@ -1,9 +1,13 @@
-"""Runtime probe for Riffer track vtable slots +0x70/+0x78.
+"""Runtime probe for Riffer's compact MIDI-export boundary.
 
-Reuses the known-good native export startup path and records the dynamic
-vtable pointer plus the concrete function targets at the two slots immediately
-before each virtual call, then records the returned EAX value immediately after
-the call. Raw output belongs in the standalone evidence lab, not the canonical
+Reuses the known-good native export startup path and records:
+- AMSequencer vtable identity and concrete +0x70/+0x78 targets;
+- returned pitch/channel values;
+- compact 0x8bb620 request fields;
+- the zeroed threshold scratch region;
+- the pre-pack/post-pack compact-record timing boundary.
+
+Raw output belongs in the standalone evidence lab, not the canonical
 clean-room repository.
 """
 
@@ -56,6 +60,26 @@ def emit(row: dict) -> None:
 
 def u8(addr: int) -> int:
     return bytes(inf.read_memory(addr, 1))[0]
+
+
+def i16(addr: int) -> int:
+    return struct.unpack("<h", bytes(inf.read_memory(addr, 2)))[0]
+
+
+def u16(addr: int) -> int:
+    return struct.unpack("<H", bytes(inf.read_memory(addr, 2)))[0]
+
+
+def u32(addr: int) -> int:
+    return struct.unpack("<I", bytes(inf.read_memory(addr, 4)))[0]
+
+
+def d64(addr: int) -> float:
+    return struct.unpack("<d", bytes(inf.read_memory(addr, 8)))[0]
+
+
+def xmm0_double() -> float:
+    return float(gdb.parse_and_eval("$xmm0.v2_double[0]"))
 
 
 def set_license_state(reason: str) -> None:
@@ -195,6 +219,95 @@ ProbeBreakpoint("export_handler_alt", 0x5354F0)
 ProbeBreakpoint("combined_handler", 0x5357C0)
 ProbeBreakpoint("combined_thunk", 0x5359E0)
 ProbeBreakpoint("multi_export", 0x82F9A0)
+class CompactEntryBP(gdb.Breakpoint):
+    def __init__(self):
+        super().__init__("*0x%x" % (base + 0x8BB620), internal=True)
+        self.silent = True
+
+    def stop(self):
+        packed = rv("rsi")
+        context = rv("rdi")
+        track = q(context)
+        emit(
+            {
+                "event": "compact_entry",
+                "track": hex(track),
+                "context": hex(context),
+                "packed_ptr": hex(packed),
+                "packed_start_u32": u32(packed),
+                "packed_end_u32": u32(packed + 4),
+                "descriptor_arg_edx": rv("rdx"),
+                "selected_arg_ecx": rv("rcx"),
+                "track_074c": u8(track + 0x74C),
+                "track_074d": u8(track + 0x74D),
+                "track_074e": u8(track + 0x74E),
+                "track_074f": u8(track + 0x74F),
+                "track_7cc": u32(track + 0x7CC),
+                "track_7d0": u8(track + 0x7D0),
+                "track_7d1": u8(track + 0x7D1),
+                "track_86e": u8(track + 0x86E),
+                "track_8e1e8": u32(q(track + 0x898) + 0x8E1E8),
+                "track_8e1fe": u8(q(track + 0x898) + 0x8E1FE),
+            }
+        )
+        return False
+
+
+class PrePackBP(gdb.Breakpoint):
+    def __init__(self):
+        super().__init__("*0x%x" % (base + 0x8BB2CD), internal=True)
+        self.silent = True
+
+    def stop(self):
+        record = rv("r12")
+        track = rv("r15")
+        emit(
+            {
+                "event": "pre_pack",
+                "record": hex(record),
+                "track": hex(track),
+                "record_raw": bytes(inf.read_memory(record, 8)).hex(),
+                "record_start_u16": u16(record),
+                "record_span_u16": u16(record + 2),
+                "record_descriptor_04": u8(record + 4),
+                "record_active_05": u8(record + 5),
+                "step_index": rv("rbp"),
+                "pre_r13": rv("r13") & 0xFFFFFFFF,
+                "pre_r14": rv("r14") & 0xFFFFFFFF,
+                "track_074c": u8(track + 0x74C),
+                "track_8e1e8": u32(q(track + 0x898) + 0x8E1E8),
+            }
+        )
+        return False
+
+
+class PostPackBP(gdb.Breakpoint):
+    def __init__(self):
+        super().__init__("*0x%x" % (base + 0x8BB446), internal=True)
+        self.silent = True
+
+    def stop(self):
+        record = rv("r12")
+        packed = rv("rax")
+        emit(
+            {
+                "event": "post_pack",
+                "record": hex(record),
+                "track": hex(rv("r15")),
+                "packed": hex(packed),
+                "packed_start_u32": packed & 0xFFFFFFFF,
+                "packed_end_u32": (packed >> 32) & 0xFFFFFFFF,
+                "packed_raw": packed.to_bytes(8, "little").hex(),
+                "low_from_r14": rv("r14") & 0xFFFFFFFF,
+                "high_from_r13": rv("r13") & 0xFFFFFFFF,
+            }
+        )
+        return False
+
+
+CompactEntryBP()
+PrePackBP()
+PostPackBP()
 
 
 def slot_row(slot: int, phase: str) -> dict:
@@ -227,6 +340,17 @@ def slot_row(slot: int, phase: str) -> dict:
         "channel_value": channel_value,
         "time": time.time(),
     }
+    if phase == "slot70_call":
+        sequencer_ctx = rv("r13")
+        threshold_ptr = q(sequencer_ctx + 0x18)
+        row["sequencer_ctx"] = hex(sequencer_ctx)
+        row["threshold_ptr"] = hex(threshold_ptr)
+        row["thresholds"] = [d64(threshold_ptr + 8 * i) for i in range(16)]
+        row["normalized_value"] = xmm0_double()
+        row["r13_0"] = hex(q(sequencer_ctx))
+        row["r13_8"] = hex(q(sequencer_ctx + 8))
+        row["r13_10"] = hex(q(sequencer_ctx + 0x10))
+        row["r13_18"] = hex(q(sequencer_ctx + 0x18))
     return row
 
 
