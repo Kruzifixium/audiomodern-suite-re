@@ -228,7 +228,7 @@ The event shaper `0x8e7290` (not `0x8e6250`, corrected 2026-12-03) writes a fixe
 | Offset | Observed field |
 |---:|---|
 | `+0x00` | current pitch/value integer |
-| `+0x08` | double used as the event time/order key |
+| `+0x08` | event onset/time in beats for the captured StepSequencer path; exact fixed-seed MIDI start-tick mapping is verified below |
 | `+0x10` | duration in beats (gate fraction × step length) |
 | `+0x18` | generated velocity integer; clamped to `1..127` before writing |
 | `+0x1c` | copy of config `+0x68` (corrected: **not** previous pitch; the `[record-0x30]` read at `0x8e4e82` takes `+0x00` of the last record as the next call's previous-pitch argument) |
@@ -238,7 +238,7 @@ The event shaper `0x8e7290` (not `0x8e6250`, corrected 2026-12-03) writes a fixe
 | `+0x28` | step index |
 | `+0x2c` | repeat index within the step, `0..repeats-1` (corrected: not a global event index) |
 
-The container advances by exactly `0x30` bytes per event. A later ordering consumer compares the `+0x08) doubles and uses `+0x2c) as the deterministic tie-breaker, so `+0x08) is verified as the event ordering/time key. The semantic label `onset` is still avoided because native MIDI parity has not yet been established.
+The container advances by exactly `0x30` bytes per event. A later ordering consumer compares the `+0x08` doubles and uses `+0x2c` as the deterministic tie-breaker. Native MIDI comparison further verifies the captured StepSequencer path's `+0x08` onset conversion at 960 PPQ for 22 fixed-seed notes; general style/profile breadth remains open.
 
 The same generator path contains distinct parameter/lane inputs at the supplied secondary profile object:
 - `+0x34`
@@ -250,7 +250,7 @@ and a gate/enable byte at `+0x6d).
 
 The field `+0x44` is **VERIFIED as the accent-strength input** of velocity shaping (refined 2026-12-03): it scales the bar/beat accent `cfg[+0x64]` and the flagged-accent bonus `int(cfg[+0x44]*20)`, and (in `0x8e6250`) the accent-flag probability. The velocity base is `cfg[+0x5c]` and its random spread is `cfg[+0x60]`; see **Event shaper `0x8e7290`**. Note: the object called "secondary profile" here is the normalized generator config (`RDI` of `0x8e7290`, `RSI` of `0x8e6250`, the `RSP+0x60` copy in `0x8e4ae0`); the factory profile is a separate object (`RSP+0xf0`).
 
-The event field `+0x10` is now **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by config `+0x48`, then converted to double and multiplied by config `+0x20` (step length); the exact formula is given in **Event shaper `0x8e7290`**. The higher-level consumer (generator call at `0x8a8da7`, conversion at `0x8a8e99..0x8a8f38`) rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. This closes the internal duration semantics; exact final MIDI note-off timing/parity is still a separate downstream question.
+The event field `+0x10` is **VERIFIED as the generated note-length/duration parameter at the internal note-event boundary**. In the `0x8e75xx` path its value is derived from the randomized/shaped float, multiplied by config `+0x48`, then converted to double and multiplied by config `+0x20` (step length); the exact formula is given in **Event shaper `0x8e7290`**. The higher-level consumer (generator call at `0x8a8da7`, conversion at `0x8a8e99..0x8a8f38`) rescales event `+0x08` and `+0x10`, then passes the scaled `+0x08` value as the note start and the clamped `+0x10` value as the note length to `0x89d2c0`, which stores the pair in the internal note-event table. A separate fixed-seed capture verifies all 22 start/duration pairs against the resulting native MIDI ticks; broader seeds/styles/profiles remain separate coverage work.
 
 The `0x8a98d0..0x8a9958` block is **VERIFIED as a vector reallocation/copy path** for a record type with a fixed `0x18`-byte stride. The record layout there is `+0x00` DWORD, `+0x04` BYTE, `+0x05` BYTE flag `1`, `+0x08` DWORD, `+0x0c` DWORD, and `+0x10` QWORD; the enclosing vector stores begin/end/capacity at `+0/+0x8/+0x10`.
 
@@ -636,7 +636,7 @@ Default live state observed: `cfg+0x20 = 0.25`, `+0x44 = +0x48 = 0.72`, `+0x5c =
 - VERIFIED: the formulas above, record field sources, units/tick conversion, the style-independence of the constants, and the role of `0x8e9550`.
 - VERIFIED (2026-12-04): the UI sources of the cfg fields. Only key, scale, range and loop length are user-driven, and the rest are Pulse preset constants (see **UI state → StepSequencer config**).
 - INFERRED: the names "accent" (`desc+0x08`, `cfg+0x44`) and "tie" (`desc+0x09`) are interpretations of the measured behaviour (velocity bonus and longer gate respectively); "repeat/ratchet" for `desc+0x0c` matches the observed sub-step subdivision.
-- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; and fixed-seed parity between the internal generator event source and the captured native MIDI byte stream.
+- OPEN: the semantic name of desc `+0x0a` and cfg `+0x68`; and multi-seed parity between the internal generator event source and native MIDI output. One fixed-seed StepSequencer run is closed at 22/22 timing pairs.
 
 ## UI state → StepSequencer config — 2026-12-04
 
@@ -1267,7 +1267,7 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
-2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
+2. CLOSED for the captured fixed-seed StepSequencer state: all 22 internal note start/duration pairs map exactly to native MIDI. The wider cross-style/profile timing matrix is still open under item 6.
 3. ~~Full downstream duration/velocity shaping around `0x8e74xx..`~~ — CLOSED 2026-12-03, see **Event shaper `0x8e7290`**. The descriptor roll probabilities in `0x8e6250` are now runtime-verified too. The UI sources of the config are closed too (2026-12-04): `+0x28..+0x6f` are Pulse preset constants with no visible control; see **UI state → StepSequencer config**.
 4. Exact postprocessing of remaining ghost / Smart Randomization lanes outside Bass Hooks `+0x47/+0x48`. ~~Root fill~~ was closed 2026-12-04 (see **UI SWING and FILL**); its `0x8daa60` fallback is still open.
 5. Runtime capture of generator input/output for fixed real UI states and seeds.
@@ -1283,6 +1283,7 @@ Closed in this pass:
 - Neon Drive and Rubycon Loop share `0x8a800a` but use an explicit ID split with selector values `0.35` and `0.25` respectively.
 - the visible Hybrid card was captured in the live UI as mapper input `"Hybrid"` and the mapper returned ID `5` in a dedicated GDB finish probe.
 - the event record is fixed-size `0x30` bytes and `+0x08` is the ordering/time key; corrected 2026-12-03: `+0x1c` is config `+0x68` and `+0x2c` is the per-step repeat index.
+- fixed-seed StepSequencer timing: 22/22 internal start/duration pairs map to native MIDI ticks using exact `12/5` integer conversion; see `test_fixed_seed_event_timing.py` and the external runtime-chain evidence.
 
 ## Runtime verification — 2026-12-03
 
