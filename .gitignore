@@ -24,3 +24,7 @@ out/
 .env
 *.key
 *.pem
+
+# Python
+__pycache__/
+*.pyc
