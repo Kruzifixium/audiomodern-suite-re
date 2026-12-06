@@ -12,9 +12,14 @@ import struct
 import sys
 from dataclasses import dataclass
 
-import numpy as np
+def f32(value: float | int) -> float:
+    """Round to IEEE-754 binary32 without a third-party numeric dependency."""
+    try:
+        return struct.unpack("<f", struct.pack("<f", value))[0]
+    except OverflowError:
+        return float("inf") if value >= 0 else float("-inf")
 
-f32 = np.float32
+
 K_DUR_SCALE = f32(0.45)   # 0x9ea0a8
 K_DUR_BASE = f32(0.68)    # 0xa2cf24
 K_GATE_FLOOR = f32(0.05)  # 0x9ea0b4
@@ -61,8 +66,8 @@ class Desc:
                    struct.unpack_from("<f", raw, 0x10)[0])
 
 
-def gate_fraction(cfg: Cfg, prof_0c: float, d: Desc, step: int, nxt: int) -> np.float32:
-    x = f32(f32(prof_0c) * K_DUR_SCALE) + K_DUR_BASE
+def gate_fraction(cfg: Cfg, prof_0c: float, d: Desc, step: int, nxt: int) -> float:
+    x = f32(f32(f32(prof_0c) * K_DUR_SCALE) + K_DUR_BASE)
     x = f32(x * f32(cfg.length))
     x = f32(x * f32(d.gate_mul))
     cap = K_GATE_LONG if d.tie else (K_GATE_LONG if d.byte_a else K_GATE_NORMAL)

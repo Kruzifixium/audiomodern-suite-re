@@ -1,9 +1,11 @@
 import json
 import os
 import struct
+import sys
 import unittest
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent.parent / "models"))
 from riffer_bass_hooks_pattern import (
     GAMMA,
     DELTA,
