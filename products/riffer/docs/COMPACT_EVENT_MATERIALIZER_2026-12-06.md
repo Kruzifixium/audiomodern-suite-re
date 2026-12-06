@@ -41,18 +41,35 @@ For every surviving position:
 
 The exact user-facing meaning of this 16-way table remains OPEN.
 
-## Stage 3 — descriptor +0x04 reaches the final MIDI note selector
+## Stage 3 — AMSequencer pitch/channel selectors
 
-The value saved from EDX at function entry is reused as the argument to a virtual call at vtable slot +0x70.
+The compact materializer dispatches through the AMSequencer vtable at runtime vptr offset 0x1ff8330.
 
-That virtual return is carried in R15D and becomes EDX immediately before the final Note-On constructor call.
+The RTTI/typeinfo name is 11AMSequencer.
 
-Therefore:
+### Slot +0x70 — MIDI pitch mapper
 
-- descriptor +0x04 is VERIFIED as an upstream input to the final MIDI note byte;
-- the exact semantic name of the virtual +0x70 operation remains OPEN.
+The concrete target is 0x8baa70.
 
-A second virtual call at slot +0x78 returns the value placed in ESI for the same Note-On constructor. The exact semantic label of that return is also OPEN.
+Its exact local formula is:
+
+pitch_out = clamp(0, 127, pitch_in + [track+0x1b20] + 12*[*(track+0x898)+0x8e1fe] - 24)
+
+The helper called by this implementation at 0x860670 is a constant-zero return.
+
+The input pitch is the ESI value loaded immediately before the virtual call. The virtual return becomes EDX for the final MIDI constructor.
+
+### Slot +0x78 — MIDI channel lookup
+
+The concrete target is 0x8bdd40.
+
+Its exact local lookup is:
+
+channel = u8([track+0x8a0] + 0x20*u8([track+0x08]) + 0xd8)
+
+The virtual return becomes ESI for the final MIDI constructor.
+
+The runtime probe captured 26 calls/returns for each slot, with zero pitch-formula mismatches. Current observed selector/channel mappings are consistent with MIDI channel numbering 1..16.
 
 ## Stage 4 — final Note-On materialization
 
@@ -79,11 +96,18 @@ packed [start,end] -> fractional positions -> normalized 16-way bucket -> virtua
 - the second virtual return becomes the MIDI status low-nibble input;
 - 0x7f8e60 constructs a 3-byte Note-On message with status family 0x90.
 
-**OPEN**
+**CLOSED**
 
-- exact semantics of virtual vtable slot +0x70;
-- exact semantics of virtual vtable slot +0x78;
+- vtable identity: AMSequencer;
+- slot +0x70 concrete target and exact pitch-mapping formula;
+- slot +0x78 concrete target and exact channel-table lookup;
+- downstream mapping into the 3-byte MIDI Note-On constructor;
+- live runtime parity for both virtual dispatches.
+
+**STILL OPEN**
+
 - exact meaning/source ownership of the 16 threshold values at context +0x18;
-- broader multi-seed / multi-style parity.
+- broader multi-seed / multi-style parity;
+- exact higher-level creation of the upstream [start,end] request.
 
 This refinement supersedes the narrower wording that 0x8bb620 was only a subdivision-position generator.

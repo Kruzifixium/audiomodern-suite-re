@@ -60,11 +60,12 @@ MIDI note boundary:
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 Universal multi-seed/style timing breadth remains open. The compact 0x8bb620
-helper is now partially closed through its final Note-On materialization:
-subdivision positions are normalized through a 16-entry threshold table and then
-fed through virtual selectors into the 0x7f8e60 3-byte Note-On constructor.
-Exact semantics of those virtual selectors, the threshold table, and the higher-
-level upstream creation of the [start,end] request remain open.
+helper is now closed through its AMSequencer virtual selector boundary:
+subdivision positions are normalized through a 16-entry threshold table, then
+passed through AMSequencer +0x70 (exact MIDI pitch mapper) and +0x78 (exact MIDI
+channel lookup) into the 0x7f8e60 3-byte Note-On constructor.
+The 16-entry threshold table and higher-level upstream creation of the [start,end]
+request remain open.
 
 ## Evidence policy
 
