@@ -126,7 +126,7 @@ Verified constants:
 - duplicates are explicitly rejected
 - the result is dynamically stored as a `std::vector<int>`-like structure
 
-The previously suspected helper `0x8e7b30` is **not** a pitch-transform routine. It is a 10-way variant/event-object factory selected by an integer `0..9`, allocating small typed payload objects. It is called by the actual note-value path around `0x8e7358`. The real pitch/value transformation remains open in the surrounding `0x8e73xx` logic and its callers.
+Correction (2026-12-06): the earlier interpretation of `0x8e7b30` as an event/variant-object factory was wrong. The pristine 4.1.0 disassembly shows a selector-controlled factory of contiguous 32-bit integer arrays, consumed immediately by the note-value path as pitch-candidate offsets. See “Pitch candidate table at `0x8e7b30`” below. The exact higher-level formula and runtime profile-to-selector mapping remain open.
 
 ### Step/pattern layer
 `0x8e57e0` operates on a dynamically allocated 64-bit bitset:
@@ -1276,7 +1276,7 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 Closed in this pass:
 - the combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 is runtime E2E verified through the native writer and a byte-verified combined MIDI artifact.
 - `+0x44` is the accent-strength input of velocity shaping; the shaped value is clamped to `1..127` and written to `event +0x18` (refined below).
-- `0x8e7b30` is a 10-way event/variant factory, not a pitch transform.
+- Historical note, superseded 2026-12-06: `0x8e7b30` was incorrectly described as an event/variant factory. It returns pitch-candidate offset arrays; see the correction below.
 - `0x8e7290` has four verified mode branches with multipliers `0.28/0.52/0.58/0.62` for modes 0/1/2/3 (corrected order).
 - event `+0x10` is an internal note-length/duration parameter: `0x8a8da7` rescales it and passes it with the event start to `0x89d2c0`; final MIDI note-off timing remains a separate parity question.
 - visible style IDs are mapped through `0x8a7b20` and the style-config dispatch at `0xa5d48c`.
@@ -1303,3 +1303,10 @@ The binary-backed verification suite now passes **108/108** tests. The visible-s
 ## Research discipline
 
 This is a clean-room behavioral reconstruction. No proprietary source code is copied into game projects. Observations from the reference binary are converted into independent specifications/tests only.
+
+
+### Pitch candidate table at `0x8e7b30` — STATIC VERIFIED (2026-12-06)
+
+The pristine executable was verified by SHA-256 `56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79`. In the call from `0x8e7290`, the `ESI` selector is read from factory-profile offset `+0x04`. `0x8e7b30` allocates a contiguous `int32` array and initializes a begin/end/capacity descriptor. Out-of-range selectors take the default case. The note path divides the descriptor value at `+0x00` by this array length, normalizes the remainder to an array index, and reads one candidate integer; it then combines that candidate with the profile value at `+0x00` and octave-related inputs before clamping to the configured low/high bounds.
+
+The ten exact arrays copied from the pristine binary are preserved in `models/riffer_pitch_candidates.py`; independent byte-offset observations and the complete selector table are recorded in `evidence/riffer_pitch_candidate_table_20261206.txt`. Values are all integer offsets in `[0, 11]`, which supports calling them pitch-candidate offsets. No human scale names are assigned. Runtime capture still needs to confirm how visible styles and profile construction select these ten cases and to close the full pitch formula against controlled outputs.

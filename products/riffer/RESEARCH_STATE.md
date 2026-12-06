@@ -18,7 +18,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 ## Still open / highest-value
 
 1. Close remaining generator/profile semantics with runtime evidence.
-2. Map remaining note/value transformation around `0x8e73xx`.
+2. Complete the `0x8e73xx` note/value path with runtime confirmation of the newly mapped static pitch-candidate table and its selector/profile mapping.
 3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
 4. Then move to Soundbox Group-S → preset/state → engine/audio.
 
@@ -36,7 +36,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Removed the event-shaper model's NumPy runtime dependency while preserving explicit IEEE-754 binary32 rounding; added unit coverage for rounding, swing offsets, repeated gates, velocity clamps and the neutral derived-code behavior. Replay against both event-shaper runtime matrices remained exact (zero mismatches); suite tests now run without an external numeric package.
 - The suite-level export implementation/regression path is now covered by the fixed-seed native MIDI capture parity test and the writer tests; the remaining export gap is breadth across all visible styles/internal profile families, rather than a missing suite model.
 - Commit `5873661` pushed to `origin/main`.
-- This closes test portability only. It does not close the open runtime semantics in `0x8e73xx` or the generator as a whole.
+- This closes test portability only. It does not close the remaining runtime semantics in `0x8e73xx` or the generator as a whole. Static pitch-candidate tables were subsequently mapped on 2026-12-06; runtime selector and full formula parity remain open.
 
 ## Evidence policy
 

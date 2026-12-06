@@ -1,0 +1,41 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "models"))
+from riffer_pitch_candidates import PITCH_CANDIDATES, pitch_candidates
+
+
+class PitchCandidateTableTests(unittest.TestCase):
+    def test_all_ten_pristine_binary_tables(self):
+        self.assertEqual(len(PITCH_CANDIDATES), 10)
+        self.assertEqual(PITCH_CANDIDATES, (
+            (0, 2, 4, 5, 7, 9, 11),
+            (0, 2, 3, 5, 7, 8, 10),
+            (0, 2, 3, 5, 7, 8, 11),
+            (0, 2, 3, 5, 7, 9, 11),
+            (0, 2, 3, 5, 7, 9, 10),
+            (0, 1, 3, 5, 7, 8, 10),
+            (0, 2, 4, 5, 7, 9, 10),
+            (0, 3, 5, 7, 10),
+            (0, 3, 5, 6, 7, 10),
+            tuple(range(12)),
+        ))
+
+    def test_tables_are_ordered_unique_integer_offsets_in_one_octave(self):
+        for table in PITCH_CANDIDATES:
+            self.assertTrue(table)
+            self.assertEqual(tuple(sorted(set(table))), table)
+            self.assertTrue(all(isinstance(value, int) and 0 <= value < 12 for value in table))
+
+    def test_out_of_range_selectors_follow_native_default_case(self):
+        for selector in (-1, 10, 0xFFFFFFFF, 1000):
+            self.assertEqual(pitch_candidates(selector), PITCH_CANDIDATES[1])
+
+    def test_valid_selector_preserves_case(self):
+        for selector, table in enumerate(PITCH_CANDIDATES):
+            self.assertIs(pitch_candidates(selector), table)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,30 @@
+Riffer 4.1.0 pitch-candidate table — static binary evidence
+Date: 2026-12-06
+
+Binary: /home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205
+SHA-256: 56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79
+
+Static trace:
+- 0x8e7290 reads selector ESI from the factory-profile object at +0x04 and calls 0x8e7b30 at 0x8e7358.
+- 0x8e7b30 dispatches selectors 0..9 using the relative table at 0xa5e6b4. Unsigned selector values >9 go to the fallback case.
+- Each branch allocates a contiguous block, copies or initializes signed 32-bit integers, and sets begin/end/capacity fields in the returned vector-like descriptor.
+- Back in 0x8e7290, `(end - begin) >> 2` gives the number of entries. The step-descriptor integer at +0x00 is divided by that count; the normalized remainder indexes the returned integer array.
+- The selected integer is added to the profile integer at +0x00; subsequent instructions combine octave-related inputs and clamp the resulting note value against config +0x08/+0x0c.
+
+Selector → array (all values are signed int32, loaded from pristine binary data):
+0: [0, 2, 4, 5, 7, 9, 11]
+1: [0, 2, 3, 5, 7, 8, 10]
+2: [0, 2, 3, 5, 7, 8, 11]
+3: [0, 2, 3, 5, 7, 9, 11]
+4: [0, 2, 3, 5, 7, 9, 10]
+5: [0, 1, 3, 5, 7, 8, 10]
+6: [0, 2, 4, 5, 7, 9, 10]
+7: [0, 3, 5, 7, 10]
+8: [0, 3, 5, 6, 7, 10]
+9: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+>9: same array as selector 1 (default branch)
+
+Interpretation limits:
+- The values are pitch-candidate offsets in a 12-unit octave, based on their use in the note-generation arithmetic. They are not assigned human scale names.
+- This is static mapping only. Which profile/visible style selects each case, and exact pitch formula/runtime parity, need controlled runtime evidence.
+- The prior “event/variant factory” interpretation of 0x8e7b30 is superseded and corrected in DEEP_RE_BASELINE.md.
