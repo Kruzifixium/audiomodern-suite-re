@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "models"))
 from riffer_pitch_candidates import PITCH_CANDIDATES, pitch_candidates
+from riffer_ui_config_model import SCALE_CLASS, SCALE_DEFAULT, scale_class
 
 
 class PitchCandidateTableTests(unittest.TestCase):
@@ -27,6 +28,12 @@ class PitchCandidateTableTests(unittest.TestCase):
             self.assertTrue(table)
             self.assertEqual(tuple(sorted(set(table))), table)
             self.assertTrue(all(isinstance(value, int) and 0 <= value < 12 for value in table))
+
+    def test_ui_scale_class_mapping_resolves_to_candidate_tables(self):
+        self.assertEqual([scale_class(i) for i in range(2, 14)], SCALE_CLASS)
+        self.assertEqual(scale_class(1), SCALE_DEFAULT)
+        for selector in set(SCALE_CLASS + [SCALE_DEFAULT]):
+            self.assertEqual(pitch_candidates(selector), PITCH_CANDIDATES[selector])
 
     def test_out_of_range_selectors_follow_native_default_case(self):
         for selector in (-1, 10, 0xFFFFFFFF, 1000):

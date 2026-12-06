@@ -24,7 +24,9 @@ Selector → array (all values are signed int32, loaded from pristine binary dat
 9: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 >9: same array as selector 1 (default branch)
 
+Runtime cross-check: existing event_shaper_matrix.jsonl has config +0x04 = 1 for 192 baseline rows; event_shaper_gate.jsonl has +0x04 = 1 for 175 gate rows. This matches table case 1 in captured generator calls.
+
 Interpretation limits:
 - The values are pitch-candidate offsets in a 12-unit octave, based on their use in the note-generation arithmetic. They are not assigned human scale names.
-- This is static mapping only. Which profile/visible style selects each case, and exact pitch formula/runtime parity, need controlled runtime evidence.
+- This is static mapping only. UI scale IDs are converted to scale classes by the existing UI-config model. Runtime capture across every UI scale choice, and exact pitch formula parity, remain to be collected.
 - The prior “event/variant factory” interpretation of 0x8e7b30 is superseded and corrected in DEEP_RE_BASELINE.md.

@@ -1,7 +1,7 @@
 """Clean-room copy of Riffer's 0x8e7b30 pitch-candidate table.
 
-The selector is the integer at factory-profile offset +0x04, passed by
-0x8e7290. Arrays are statically decoded from the pristine Riffer 4.1.0
+The selector is the normalized scale class at generator-config offset +0x04,
+passed by 0x8e7290. Arrays are statically decoded from the pristine Riffer 4.1.0
 binary and are consumed as signed 32-bit entries by the note-value path.
 Names for the ten selector values are intentionally not assigned.
 """
