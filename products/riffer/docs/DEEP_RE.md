@@ -1285,6 +1285,23 @@ See products/riffer/docs/DESCRIPTOR_LANES_2026-12-06.md and
 products/riffer/tests/test_descriptor_lane_roles.py for the canonical receipt
 and regression anchor.
 
+## Root fallback 0x8daa60 — 2026-12-06
+
+The previously open root fallback is now structurally closed.
+
+- Direct call sites: 0x8ac38f and 0x8accb2 only.
+- It receives a note/pitch lookup object plus three integer constraints.
+- It derives bounded working limits, probes a baseline candidate through 0x841590,
+  then scans successive positive offsets.
+- The scan is bounded by 0x19, giving at most 24 increments.
+- Each candidate is resolved through the ordered note/pitch lookup helper
+  0x841590 and the result is clamped back into the requested bounds.
+- 0x841590 performs bounded 0..127 ordered-tree lookup; it is not the source of
+  randomness for this fallback.
+
+The exact UI/domain names of the three integer constraints remain open.
+Canonical receipt: products/riffer/docs/ROOT_FALLBACK_2026-12-06.md.
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
