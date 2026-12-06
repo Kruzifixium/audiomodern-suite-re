@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import unittest
 from collections import defaultdict, deque
 from pathlib import Path
 
-EVIDENCE = Path(__file__).with_name("evidence")
+EVIDENCE = Path(os.environ.get("RIFFER_EVIDENCE_DIR", Path(__file__).with_name("evidence")))
 CHAIN = EVIDENCE / "fixed_seed_remote_chain_20261205.jsonl"
 MIDI = EVIDENCE / "fixed_seed_export_20261205.mid"
+REQUIRES_EVIDENCE = unittest.skipUnless(
+    CHAIN.is_file() and MIDI.is_file(),
+    "native runtime evidence is external; set RIFFER_EVIDENCE_DIR to run parity checks",
+)
 
 
 def read_packed_records() -> list[tuple[int, int]]:
@@ -90,6 +95,7 @@ def read_note_timing() -> list[tuple[int, int, int, int]]:
 
 
 class FixedSeedEventTimingTests(unittest.TestCase):
+    @REQUIRES_EVIDENCE
     def test_packed_event_timing_matches_native_midi_by_exact_12_over_5_scale(self) -> None:
         packed = read_packed_records()
         native = read_note_timing()

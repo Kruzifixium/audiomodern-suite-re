@@ -1,4 +1,5 @@
 import json
+import os
 import struct
 import unittest
 from pathlib import Path
@@ -16,7 +17,12 @@ from riffer_bass_hooks_pattern import (
 )
 
 ROOT = Path(__file__).parent
-CAPTURE = ROOT / "evidence" / "bass_hooks_calls.jsonl"
+EVIDENCE = Path(os.environ.get("RIFFER_EVIDENCE_DIR", ROOT / "evidence"))
+CAPTURE = EVIDENCE / "bass_hooks_calls.jsonl"
+REQUIRES_EVIDENCE = unittest.skipUnless(
+    CAPTURE.is_file(),
+    "native runtime evidence is external; set RIFFER_EVIDENCE_DIR to run parity checks",
+)
 
 
 class BassHooksPatternTests(unittest.TestCase):
@@ -94,6 +100,7 @@ class BassHooksPatternTests(unittest.TestCase):
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0], PatternEvent(0.0, 0, False, False))
 
+    @REQUIRES_EVIDENCE
     def test_capture_metadata_is_consistent_with_model_inputs(self):
         rows = [json.loads(x) for x in CAPTURE.read_text().splitlines()]
         self.assertGreaterEqual(len(rows), 6)

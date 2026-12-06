@@ -3,16 +3,23 @@ from __future__ import annotations
 import hashlib
 import struct
 import unittest
+import os
 from pathlib import Path
 
 from riffer_midi_writer import MidiEvent, serialize_midi
 
-EVIDENCE = Path(__file__).with_name("evidence")
+EVIDENCE = Path(os.environ.get("RIFFER_EVIDENCE_DIR", Path(__file__).with_name("evidence")))
+CAPTURE = EVIDENCE / "fixed_seed_export_20261205.mid"
+REQUIRES_EVIDENCE = unittest.skipUnless(
+    CAPTURE.is_file(),
+    "native runtime evidence is external; set RIFFER_EVIDENCE_DIR to run parity checks",
+)
 
 
 class FixedSeedExportParityTests(unittest.TestCase):
+    @REQUIRES_EVIDENCE
     def test_fixed_seed_native_export_capture_and_cleanroom_parity(self) -> None:
-        capture = EVIDENCE / "fixed_seed_export_20261205.mid"
+        capture = CAPTURE
         self.assertTrue(capture.is_file())
 
         blob = capture.read_bytes()
