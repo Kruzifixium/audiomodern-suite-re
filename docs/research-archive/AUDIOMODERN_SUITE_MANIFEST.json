@@ -1,0 +1,17 @@
+{
+  "suite": "AudioModern",
+  "scope": ["Riffer","Chordjam","Playbeat","Loopmix","Freezr","Gatelab","Panflow","Filterstep 2","Soundbox"],
+  "goal": "clean-room behavioral RE with priority on MIDI piano games and music-learning systems, then general music production",
+  "priority": {
+    "P0": ["Riffer","Chordjam","Gatelab","Playbeat","Panflow"],
+    "P1": ["Soundbox"],
+    "P2": ["Loopmix","Filterstep 2","Freezr"]
+  },
+  "evidence_levels": {
+    "L0": "documentation/marketing only",
+    "L1": "static binary/file evidence",
+    "L2": "controlled runtime observation",
+    "L3": "repeated runtime/differential matrix",
+    "L4": "clean-room reproduction + regression"
+  }
+}

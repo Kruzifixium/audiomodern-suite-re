@@ -2,7 +2,7 @@
 
 Source baseline: `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0`
 
-The prior Riffer research checkout is clean on `main` and contains substantial verified work. This suite repository now carries the clean-room baseline/model/test subset; proprietary binaries, factory assets and raw runtime evidence remain outside the suite repository.
+The prior Riffer research checkout is the local deep-research/evidence lab and currently contains uncommitted current-state research edits. This suite repository carries the canonical clean-room baseline/model/test subset plus the reproducible research tooling and deep RE narrative; proprietary binaries, factory assets and raw runtime evidence remain outside the suite repository.
 
 ## Verified baseline carried forward
 

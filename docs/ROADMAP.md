@@ -16,6 +16,21 @@ Every major claim should move through those evidence levels where practical.
 
 ---
 
+## 2026-12-06 consolidation
+
+The former Audiomodern RE research workspace is now integrated into this Git
+repository at the clean-room/documentation level.
+
+- Riffer deep-RE narrative and reproducible research tooling are versioned under
+  products/riffer/docs/ and products/riffer/tools/.
+- Historical suite-wide RE reports/manifests are archived under
+  docs/research-archive/.
+- The original Riffer checkout remains a local evidence lab for raw captures,
+  reference binaries and Ghidra databases; those artifacts are intentionally
+  not duplicated into the canonical repository.
+- The suite remains the canonical Git source for clean-room models, tests,
+  research notes and suite-level architecture.
+
 ## Milestones
 
 ### M0 — Suite Census
