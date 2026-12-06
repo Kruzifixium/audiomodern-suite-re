@@ -805,7 +805,23 @@ The captures come from repeated INSTANT generations rather than one frozen singl
 
 Canonical clean-room regression: products/riffer/tests/test_style_model_receipts.py
 
-This closes generator-level multi-seed/style parity for the five modeled style families. It does not yet close the separate native .mid serializer breadth matrix across every style/profile combination.
+### Native MIDI serializer artifact matrix — VERIFIED 2026-12-06
+
+The clean-room writer now round-trips five preserved native Riffer MIDI artifacts byte-for-byte:
+
+- native_export_all.mid
+- combined_native_export_20261205.mid
+- fixed_seed_export_20261205.mid
+- fixed_seed_final_note_map_20261205.mid
+- fixed_seed_consumer_map_20261205.mid
+
+All five native tracks use explicit status bytes rather than running status, so the exact native payload stream can be reconstructed from absolute ticks and raw event payloads. The rebuilt MIDI bytes match each source file exactly, including the native cleanup/EOT sequence.
+
+Canonical regression: products/riffer/tests/test_native_midi_roundtrip_matrix.py
+
+This closes serializer-format breadth across the preserved native artifact set. It does not yet prove that every visible style/internal factory profile has its own native MIDI export receipt.
+
+This closes generator-level multi-seed/style parity for the five modeled style families. The preserved native serializer artifact matrix is also closed byte-for-byte; remaining serializer breadth is specifically native receipts for additional visible style/internal profile combinations.
 
 Question: what does each visible style run, and which of those algorithms can be reproduced exactly?
 
@@ -1373,17 +1389,16 @@ The existing runtime receipt verifies 22 upstream 0x8bb620 packed records agains
 22 native MIDI note pairs with exact 12/5 scaling for both note start and note
 duration. The clean-room writer is independently byte-parity verified.
 
-Remaining timing work is breadth: multi-seed/style coverage and semantic decoding
-of the remaining non-timing compact record fields.
+Remaining timing work is native receipt breadth across additional style/profile combinations and semantic decoding of remaining non-timing compact record fields.
 
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 ## Known open RE blocks
 1. Descriptor lanes +0x34/+0x38/+0x3c have runtime differential closure; +0x4c is exercised but its output activation semantics remain open. Exact product/UI labels and descriptor +0x0a naming remain intentionally neutral.
-2. Generator-level multi-seed/style parity is CLOSED for Guitar, Hook, Lead Arps, Neon Drive and Rubycon Loop. Remaining: native .mid serializer breadth across style/profile combinations and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is CLOSED.
+2. Generator-level multi-seed/style parity is CLOSED for Guitar, Hook, Lead Arps, Neon Drive and Rubycon Loop. Serializer-format parity is CLOSED across the five preserved native MIDI artifacts. Remaining: native MIDI receipts for additional style/profile combinations and remaining semantic decoding of non-timing compact fields. The compact record +0x00/+0x02 -> packed [start,end] timing contract is CLOSED.
 3. Remaining postprocessing/ghost/Smart Randomization behavior outside the already verified Bass Hooks stages, including runtime activation of the root fallback at 0x8daa60.
 4. Runtime capture of generator input/output for rare style/profile branches and unusual configurations that are not represented in the current native receipts.
-5. Clean-room serializer byte-parity matrix against native Riffer .mid output across visible styles and internal factory profiles.
+5. Native MIDI serializer receipts for additional visible styles/internal factory profiles beyond the five preserved artifacts already round-tripped byte-for-byte.
 
 Closed in this pass:
 - the combined export callback bridge 0x5357c0 -> 0x5359e0 -> 0x82f9a0 is runtime E2E verified through the native writer and a byte-verified combined MIDI artifact.
