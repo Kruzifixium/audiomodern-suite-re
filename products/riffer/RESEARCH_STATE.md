@@ -71,8 +71,13 @@ record uses +0x00 as start and +0x02 as duration/span, and the final packed
 request is exactly [start, start+duration]. Direct runtime evidence matched all
 18 paired pre-pack/post-pack records.
 
-Still open here: broader multi-seed/style native parity and the semantic meaning
-of compact record +0x04/+0x05.
+Descriptor generator lanes +0x34/+0x38/+0x3c/+0x4c are now closed at both
+static data-flow and runtime-differential level. The +0x4c lane is confirmed as
+a logarithmic random-accumulation input feeding descriptor +0x00.
+
+Still open here: broader multi-seed/style native parity, semantic meaning of
+compact record +0x04/+0x05, descriptor +0x0a semantics, and rare generator
+branches.
 
 ## Evidence policy
 

@@ -1345,7 +1345,7 @@ of the remaining non-timing compact record fields.
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 ## Known open RE blocks
-1. Descriptor lanes +0x34/+0x38/+0x3c/+0x4c are functionally closed at the binary data-flow level. Still open: exact product/UI labels and one-variable runtime differential parity for all four lanes.
+1. Descriptor lanes +0x34/+0x38/+0x3c/+0x4c are now closed at the binary data-flow and runtime-differential level. Still open: exact product/UI labels, semantic interpretation of descriptor +0x0a, and rare branches.
 2. Broader multi-seed/style native MIDI parity and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is now CLOSED.
 3. Remaining postprocessing/ghost/Smart Randomization behavior outside the already verified Bass Hooks stages, including runtime activation of the root fallback at 0x8daa60.
 4. Runtime capture of generator input/output across controlled real UI states and seeds, especially the currently under-exercised rare style/profile branches.

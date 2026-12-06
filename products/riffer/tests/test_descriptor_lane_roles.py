@@ -46,12 +46,12 @@ class DescriptorLaneRoleTests(unittest.TestCase):
         self.assertIn("[rbp + 0x8]", asm)
         self.assertIn("[rbx + 0x4]", asm)
 
-    def test_secondary_randomization_cfg_4c_writes_descriptor_0a(self) -> None:
-        asm = self.disasm(0x8E668A, 0x8E6E72)
+    def test_cfg_4c_enters_log_random_degree_path(self) -> None:
+        asm = self.disasm(0x8E668A, 0x8E6989)
         self.assertIn("[r14 + 0x4c]", asm)
-        self.assertIn("[rsp + 0x34]", asm)
-        self.assertIn("setae", asm)
-        self.assertIn("[rbx + 0xa]", asm)
+        self.assertIn("0x8e47a0", asm)
+        self.assertIn("0x9ea014", asm)
+        self.assertIn("[rbx]", asm)
 
     def test_descriptor_model_tracks_known_roll_fields(self) -> None:
         model = Path(__file__).parents[1] / "models" / "riffer_step_descriptor_model.py"
