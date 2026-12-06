@@ -566,9 +566,10 @@ What is CLOSED:
 - event +0x00 is verified to feed the downstream pitch/value path;
 - the native `.mid` writer's header, track chunk, variable-length delta encoding and EOT behavior are confirmed by the live capture.
 What is STILL OPEN:
-- multi-seed fixed-seed parity from the generator state through the final native MIDI artifact;
-- exact meaning/source ownership of the 16-entry threshold table;
-- exact higher-level semantic mapping of the generator upstream event/descriptor records into the `0x8bb620` `[start,end]` subdivision request.
+- broader multi-seed/style parity from generator state through the final native MIDI artifact;
+- semantic meaning of compact record +0x04/+0x05 and remaining non-timing generator fields;
+- exact semantic labels for descriptor +0x0a and the +0x4c lane;
+- runtime activation of the root fallback 0x8daa60;
 
 ## Event shaper `0x8e7290` — duration / velocity / onset — 2026-12-03
 
@@ -1296,27 +1297,39 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 
 ## Descriptor lane roles — 2026-12-06
 
-The previously open generator configuration lanes +0x34, +0x38, +0x3c and +0x4c
-are now structurally closed at the data-flow level from the pristine 4.1.0
-binary.
+The generator configuration lanes +0x34, +0x38, +0x3c and +0x4c are structurally
+closed at the binary data-flow level. Runtime differential coverage then closed
+the three directly observable output lanes.
 
 - +0x34 / +0x38 feed the degree/integer stochastic selector at 0x8e8f50 and
-  write descriptor +0x00.
+  write descriptor +0x00. A targeted runtime matrix of 32 calls at each of
+  0.0/0.5/1.0 produced distinct +0x00 distributions for both lanes.
 - +0x3c feeds the octave/vertical-displacement path and writes descriptor +0x04.
+  A targeted runtime matrix of 32 calls at each of 0.0/0.5/1.0 produced
+  distinct +0x04 distributions.
 - +0x4c feeds the secondary log/RNG threshold and writes descriptor +0x0a.
+  Values 0.0/0.5/1.0 were exercised in 31 calls each and the path was observed,
+  but the captured activation window did not establish a reliable monotonic
+  output separation. Its product/UI semantic name therefore remains open.
 - Exact visible/UI semantic names remain open and are not inferred from the
   binary alone.
-- Full one-variable runtime differential parity remains the next verification
-  step. The current GDB UI harness has a process/window startup limitation under
-  the isolated Xvfb environment.
+
+Broader descriptor runtime evidence:
+- 199 real descriptor-builder calls are accepted by the clean-room descriptor
+  checker with 0 model failures.
+- Canonical targeted evidence:
+  evidence/descriptor_targeted_runtime_20261206.jsonl
+- Canonical broader evidence:
+  evidence/descriptor_lanes_runtime_20261206.jsonl
 
 See products/riffer/docs/DESCRIPTOR_LANES_2026-12-06.md and
-products/riffer/tests/test_descriptor_lane_roles.py for the canonical receipt
-and regression anchor.
+products/riffer/tests/test_descriptor_lane_runtime.py for the canonical receipt
+and regression anchors.
 
 ## Root fallback 0x8daa60 — 2026-12-06
 
-The previously open root fallback is now structurally closed.
+The root fallback is structurally closed but still lacks a native runtime trigger
+receipt in the current FILL harness.
 
 - Direct call sites: 0x8ac38f and 0x8accb2 only.
 - It receives a note/pitch lookup object plus three integer constraints.
@@ -1327,6 +1340,11 @@ The previously open root fallback is now structurally closed.
   0x841590 and the result is clamped back into the requested bounds.
 - 0x841590 performs bounded 0..127 ordered-tree lookup; it is not the source of
   randomness for this fallback.
+- The FILL root-selection path is known to reach 0x8daa60 only when neither an
+  unmuted note nor a scale pitch occupies the selected key pitch class.
+- Controlled live generation has repeatedly reached the surrounding generator
+  and FILL machinery, but the current UI route still does not activate the
+  fallback branch itself.
 
 The exact UI/domain names of the three integer constraints remain open.
 Canonical receipt: products/riffer/docs/ROOT_FALLBACK_2026-12-06.md.
@@ -1345,8 +1363,8 @@ of the remaining non-timing compact record fields.
 Canonical receipt: products/riffer/docs/FIXED_SEED_TIMING_PARITY_2026-12-06.md.
 
 ## Known open RE blocks
-1. Descriptor lanes +0x34/+0x38/+0x3c/+0x4c are now closed at the binary data-flow and runtime-differential level. Still open: exact product/UI labels, semantic interpretation of descriptor +0x0a, and rare branches.
-2. Broader multi-seed/style native MIDI parity and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is now CLOSED.
+1. Descriptor lanes +0x34/+0x38/+0x3c have runtime differential closure; +0x4c is exercised but its output activation semantics remain open. Exact product/UI labels and descriptor +0x0a naming remain intentionally neutral.
+2. Broader multi-seed/style native MIDI parity and semantic decoding of compact record +0x04/+0x05. The compact record +0x00/+0x02 -> packed [start,end] timing contract is CLOSED.
 3. Remaining postprocessing/ghost/Smart Randomization behavior outside the already verified Bass Hooks stages, including runtime activation of the root fallback at 0x8daa60.
 4. Runtime capture of generator input/output across controlled real UI states and seeds, especially the currently under-exercised rare style/profile branches.
 5. Clean-room serializer byte-parity matrix against native Riffer .mid output across visible styles and internal factory profiles.
