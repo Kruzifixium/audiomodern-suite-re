@@ -17,7 +17,7 @@ The prior Riffer research checkout is the local deep-research/evidence lab and c
 
 ## Still open / highest-value
 
-1. Close remaining generator/profile semantics with runtime evidence.
+1. Remaining generator/profile semantics: descriptor lanes +0x34/+0x38/+0x3c/+0x4c are structurally verified; exact product/UI names and runtime one-variable parity remain open.
 2. CLOSED: `0x8e7290` pitch formula and all ten candidate selectors now match controlled runtime captures (120/120 across selectors 0..9).
 3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
 4. Then move to Soundbox Group-S → preset/state → engine/audio.

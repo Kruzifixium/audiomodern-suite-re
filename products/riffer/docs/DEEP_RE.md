@@ -1265,6 +1265,26 @@ The isolated `LD_PRELOAD` test used a separate `HOME`/`XDG_CONFIG_HOME` and succ
 - **NOT VERIFIED:** that the current 3-byte binary patch alone produces a persistent unlocked runtime state or enables the export UI without the runtime shim.
 - **NOT claimed:** a valid commercial license, any server-side entitlement change, or a portable patch for unrelated binaries/builds.
 
+## Descriptor lane roles — 2026-12-06
+
+The previously open generator configuration lanes +0x34, +0x38, +0x3c and +0x4c
+are now structurally closed at the data-flow level from the pristine 4.1.0
+binary.
+
+- +0x34 / +0x38 feed the degree/integer stochastic selector at 0x8e8f50 and
+  write descriptor +0x00.
+- +0x3c feeds the octave/vertical-displacement path and writes descriptor +0x04.
+- +0x4c feeds the secondary log/RNG threshold and writes descriptor +0x0a.
+- Exact visible/UI semantic names remain open and are not inferred from the
+  binary alone.
+- Full one-variable runtime differential parity remains the next verification
+  step. The current GDB UI harness has a process/window startup limitation under
+  the isolated Xvfb environment.
+
+See products/riffer/docs/DESCRIPTOR_LANES_2026-12-06.md and
+products/riffer/tests/test_descriptor_lane_roles.py for the canonical receipt
+and regression anchor.
+
 ## Known open RE blocks
 1. Exact semantic names and constructor sources for the remaining lane fields `+0x34/+0x38/+0x3c/+0x4c`.
 2. Exact final MIDI note-off/timing conversion and fixed-seed parity downstream of the internal note-event table.
