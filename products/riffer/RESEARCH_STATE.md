@@ -17,10 +17,11 @@ The prior Riffer research checkout is the local deep-research/evidence lab and c
 
 ## Still open / highest-value
 
-1. Remaining generator/profile semantics: descriptor lanes +0x34/+0x38/+0x3c/+0x4c are structurally verified; the 0x8daa60 root fallback is structurally verified as a bounded ordered-note lookup; exact product/UI names and runtime one-variable parity remain open.
-2. CLOSED: `0x8e7290` pitch formula and all ten candidate selectors now match controlled runtime captures (120/120 across selectors 0..9).
-3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
-4. Then move to Soundbox Group-S → preset/state → engine/audio.
+1. Native `.mid` serializer breadth across styles and factory profiles; generator-level multi-seed/style parity is already closed for the five modeled families.
+2. Remaining generator/profile semantics: +0x4c / descriptor +0x0a UI semantics, runtime activation of the 0x8daa60 root fallback, and rare ghost/Smart-Randomization branches.
+3. Compact-record +0x05 upstream writer/source; its export-boundary behavior is closed as an eligibility gate. Compact-record +0x04 is closed as the MIDI pitch input forwarded to AMSequencer +0x70.
+4. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
+5. Then move to Soundbox Group-S → preset/state → engine/audio.
 
 ## Verification receipt — 2026-12-06
 

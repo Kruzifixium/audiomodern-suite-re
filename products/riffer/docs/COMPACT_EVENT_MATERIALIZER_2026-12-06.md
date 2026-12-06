@@ -24,8 +24,9 @@ The per-event compact record is eight bytes at the active record pointer:
 
 - +0x00: 16-bit start position;
 - +0x02: 16-bit raw duration/span;
-- +0x04: pitch/descriptor byte consumed as a separate MIDI argument;
-- +0x05: record state byte.
+- +0x04: MIDI pitch input byte. The native transform forwards this byte unchanged as EDX into 0x8bb620, where AMSequencer +0x70 consumes it as the pitch input before track mapping. Runtime evidence matched this value to the +0x70 RSI input for every paired capture.
+- +0x05: export-eligibility gate byte. The native 0x8bb... transform compares this byte against zero and skips the complete record when it is non-zero. All 160 compact records in the multi-event native export capture had +0x05 == 0.
+- +0x06: separate transient/reset state byte; helper 0x8de8c0 explicitly resets it to zero before downstream processing.
 
 The final packed request is built after the record's timing fields have passed the track/gate shaping logic. Runtime capture at the final pack site shows:
 
@@ -151,8 +152,8 @@ packed [start,end] -> fractional positions -> normalized 16-way bucket -> virtua
 
 **STILL OPEN**
 
-- broader multi-seed / multi-style parity;
-- higher-level semantic meaning of the compact record's +0x04 pitch/descriptor byte;
-- remaining generator/profile semantic names and rare branches elsewhere in the Suite.
+- broader native .mid serializer parity across styles and factory profiles;
+- exact upstream writer/source semantics for compact-record +0x05, beyond its verified export-eligibility behavior;
+- remaining non-timing compact/event fields and rare generator/profile branches elsewhere in the Suite.
 
 This refinement supersedes the narrower wording that 0x8bb620 was only a subdivision-position generator.

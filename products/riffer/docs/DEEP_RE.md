@@ -512,7 +512,7 @@ Thus the verified local chain is:
 
 `[start,end] -> subdivision positions -> normalization/16-way bucket -> AMSequencer pitch mapper -> AMSequencer channel lookup -> 3-byte MIDI Note-On`
 
-The threshold scratch region and the compact record -> [start,end] packing contract are closed for the verified native export path. The semantic meaning of compact record +0x04 and broader multi-seed/style parity remain open.
+The threshold scratch region and the compact record -> [start,end] packing contract are closed for the verified native export path. Compact record +0x04 is closed as the MIDI pitch input forwarded to AMSequencer +0x70; +0x05 is closed at the export boundary as the eligibility gate, with its exact upstream writer/source still open.
 
 **Probe.** `probe_midi_track_transform.gdb.py` is the reusable runtime probe for exactly these four boundaries: `0x82f6f0`, `0x8baf80`, `0x8bb620`, and `0x7f6230`. It records the track fields, packed event input, and final `MidiFile` header when a real export is triggered.
 
@@ -522,7 +522,7 @@ The threshold scratch region and the compact record -> [start,end] packing contr
 - VERIFIED RUNTIME: the fixed-seed runtime artifact `evidence/fixed_seed_remote_chain_20261205.jsonl` captures `generator_entry -> 0x8baf80 track_transform -> 0x8bb620 packed-input -> 0x3f83c0 stream -> 0x7f6230 writer` in one export run. The same run records a fixed post-generator seed value `0x12345678` and six track transforms.
 - VERIFIED RUNTIME E2E: a later fixed-seed run captured 20 final `note_on` records at the downstream MIDI consumer and the writer simultaneously. After sorting by absolute tick, `(tick, channel, pitch, velocity)` matched the 20 Note-On tuples in the resulting native MIDI byte-for-byte.
 - Evidence: `evidence/fixed_seed_final_note_on_20261205.jsonl` + `evidence/fixed_seed_final_note_map_20261205.mid`.
-- The compact record -> packed [start,end] representation is now directly verified; the remaining export gap is breadth across seeds/styles and semantic interpretation of non-timing compact fields.
+- The compact record -> packed [start,end] representation is directly verified. Record +0x04 is closed as the MIDI pitch input forwarded to AMSequencer +0x70. Record +0x05 is closed at the export boundary as an eligibility gate: non-zero records are skipped; all 160 observed native records had zero. The exact upstream writer/source for +0x05 remains open.
 
 ### Event-shaper 0x30-byte record schema — VERIFIED STATIC + RUNTIME (2026-12-05)
 
