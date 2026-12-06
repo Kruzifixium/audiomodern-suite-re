@@ -19,9 +19,8 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 
 1. Close remaining generator/profile semantics with runtime evidence.
 2. Map remaining note/value transformation around `0x8e73xx`.
-3. Consolidate the verified export model into the suite-level regression structure.
-4. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
-5. Then move to Soundbox Group-S → preset/state → engine/audio.
+3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
+4. Then move to Soundbox Group-S → preset/state → engine/audio.
 
 ## Verification receipt — 2026-12-06
 
@@ -35,6 +34,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Re-ran the source research checkout's full evidence-backed Riffer verification suite with Python 3.14: `deep_re_verify.py` ran 112 tests and passed. ResourceWarnings report unclosed reads in the old research scripts; no test failed. The suite checkout's own 23 tests also pass as recorded above.
 - Replayed the canonical suite-repository clean-room models against external captured runtime rows: Hook (44 calls/301 events), Neon Drive (114 runs), Rubycon (74 runs), Lead Arps (94/94 E2E), Guitar (62/62 E2E), Swing/Fill (228 setters, 341 maps, 132 fills), UI config (38 generations), Step Descriptor (214 calls), and Bass Hooks (212/212 E2E; 548/548 bar lists; 212/212 RNG end states). Every checker returned zero failures.
 - Removed the event-shaper model's NumPy runtime dependency while preserving explicit IEEE-754 binary32 rounding; added unit coverage for rounding, swing offsets, repeated gates, velocity clamps and the neutral derived-code behavior. Replay against both event-shaper runtime matrices remained exact (zero mismatches); suite tests now run without an external numeric package.
+- The suite-level export implementation/regression path is now covered by the fixed-seed native MIDI capture parity test and the writer tests; the remaining export gap is breadth across all visible styles/internal profile families, rather than a missing suite model.
 - Commit `5873661` pushed to `origin/main`.
 - This closes test portability only. It does not close the open runtime semantics in `0x8e73xx` or the generator as a whole.
 
