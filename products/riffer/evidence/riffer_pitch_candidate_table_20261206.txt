@@ -26,7 +26,10 @@ Selector → array (all values are signed int32, loaded from pristine binary dat
 
 Runtime cross-check: existing event_shaper_matrix.jsonl has config +0x04 = 1 for 192 baseline rows; event_shaper_gate.jsonl has +0x04 = 1 for 175 gate rows. This matches table case 1 in captured generator calls.
 
+Pitch calculation runtime parity:
+- Clean-room calculation matches all 232 baseline event pitches and all 261 gate event pitches in the two capture matrices (scale class 1). The exact algorithm is documented in `DEEP_RE_BASELINE.md` and implemented in `models/riffer_pitch_candidates.py`.
+
 Interpretation limits:
 - The values are pitch-candidate offsets in a 12-unit octave, based on their use in the note-generation arithmetic. They are not assigned human scale names.
-- This is static mapping only. UI scale IDs are converted to scale classes by the existing UI-config model. Runtime capture across every UI scale choice, and exact pitch formula parity, remain to be collected.
+- UI scale IDs are converted to scale classes by the existing UI-config model. Runtime capture across every other visible scale class remains to be collected.
 - The prior “event/variant factory” interpretation of 0x8e7b30 is superseded and corrected in DEEP_RE_BASELINE.md.

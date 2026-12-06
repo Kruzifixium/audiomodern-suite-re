@@ -27,3 +27,53 @@ def pitch_candidates(selector: int) -> tuple[int, ...]:
     if not 0 <= selector <= 9:
         selector = 1
     return PITCH_CANDIDATES[selector]
+
+MODE_RANGE_FACTORS: tuple[float, ...] = (0.28, 0.52, 0.58, 0.62)
+MODE_JUMP_LIMITS: tuple[int, ...] = (12, 14, 19, 24)
+
+
+def generated_pitch(
+    *,
+    root: int,
+    scale_class: int,
+    low: int,
+    high: int,
+    mode: int,
+    degree: int,
+    octave: int,
+    previous_pitch: int,
+) -> int:
+    """Reproduce the pitch field written by Riffer's 0x8e7290 event shaper.
+
+    This is based on the pristine binary and exact event-matrix parity. The
+    mode names remain neutral: only their observed range factors and jump
+    limits are represented here. Exact event-record pitch parity passes the
+    232-row matrix and 261-row gate capture.
+    """
+    if low > high:
+        raise ValueError("low must not exceed high")
+
+    candidates = pitch_candidates(scale_class)
+    quotient, index = divmod(degree, len(candidates))
+    pitch_class = (root + candidates[index]) % 12
+    pitch = root + candidates[index] + 12 * (quotient + octave)
+
+    if pitch < low or pitch > high:
+        factor = MODE_RANGE_FACTORS[mode] if 0 <= mode < 4 else 0.5
+        center = low + int((high - low) * factor)
+        center = min(max(center, low), high)
+        in_class = [note for note in range(low, high + 1) if note % 12 == pitch_class]
+        if in_class:
+            # Native scan is low-to-high and only replaces on a strictly
+            # smaller distance, so exact ties keep the lower note.
+            pitch = min(in_class, key=lambda note: abs(note - center))
+        else:
+            pitch = center
+
+    jump_limit = MODE_JUMP_LIMITS[mode] if 0 <= mode < 4 else 24
+    while abs(pitch - previous_pitch) > jump_limit:
+        adjusted = pitch + 12 if pitch <= previous_pitch else pitch - 12
+        if adjusted < low or adjusted > high:
+            break
+        pitch = adjusted
+    return min(max(pitch, low), high)

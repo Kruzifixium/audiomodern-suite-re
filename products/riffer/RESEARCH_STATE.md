@@ -18,7 +18,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 ## Still open / highest-value
 
 1. Close remaining generator/profile semantics with runtime evidence.
-2. Complete the `0x8e73xx` note/value path with runtime confirmation of the newly mapped static pitch-candidate table and its selector/profile mapping.
+2. Extend runtime pitch-parity captures beyond scale class 1; the `0x8e7290` formula now matches the complete existing baseline/gate matrices.
 3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
 4. Then move to Soundbox Group-S → preset/state → engine/audio.
 
@@ -43,7 +43,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Corrected the prior misclassification of `0x8e7b30`: it allocates one of ten signed `int32` pitch-candidate arrays; selector comes from normalized generator config `+0x04` (scale class).
 - Added the clean-room table model and regression tests, including the native default for selectors outside `0..9`. The existing UI-config mapping resolves its visible scale IDs into this table domain.
 - Runtime cross-check: captured event-shaper matrices show config `+0x04 = 1` for 192 baseline and 175 gate rows. Other selector arrays are statically decoded; all visible-scale runtime cases and full note formula parity remain open.
-- Suite tests: 34 passed with `RIFFER_EVIDENCE_DIR` set; a new runtime regression asserts scale class 1 across 192 baseline and 175 gate rows. The full source verification suite ran 112 tests and passed.
+- Suite tests: 38 passed with `RIFFER_EVIDENCE_DIR` set; runtime pitch regression covers 232 baseline and 261 gate records, with scale class 1 across 192 baseline and 175 gate rows. The full source verification suite ran 112 tests and passed.
 - Commits pushed: `22e377f` (table mapping), `c675cf9` (scale-class connection).
 
 ## Evidence policy

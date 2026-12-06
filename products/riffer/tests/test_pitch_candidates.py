@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "models"))
-from riffer_pitch_candidates import PITCH_CANDIDATES, pitch_candidates
+from riffer_pitch_candidates import PITCH_CANDIDATES, generated_pitch, pitch_candidates
 from riffer_ui_config_model import SCALE_CLASS, SCALE_DEFAULT, scale_class
 
 
@@ -60,6 +60,53 @@ class PitchCandidateTableTests(unittest.TestCase):
             selectors = {struct.unpack_from("<i", bytes.fromhex(row["cfg"]), 4)[0] for row in rows}
             self.assertEqual(selectors, {1}, name)
             self.assertEqual(pitch_candidates(1), PITCH_CANDIDATES[1])
+            events = 0
+            for row in rows:
+                cfg = bytes.fromhex(row["cfg"])
+                desc = bytes.fromhex(row["desc"])
+                root_note, scale_class, low, high, mode = struct.unpack_from("<5i", cfg)
+                degree, octave = struct.unpack_from("<ii", desc)
+                expected_pitch = generated_pitch(
+                    root=root_note, scale_class=scale_class, low=low, high=high,
+                    mode=mode, degree=degree, octave=octave,
+                    previous_pitch=row["prev"],
+                )
+                for event_hex in row["events"]:
+                    self.assertEqual(struct.unpack_from("<i", bytes.fromhex(event_hex))[0], expected_pitch,
+                                     f"{name} call={row['call']} row={row['row']}")
+                    events += 1
+            self.assertEqual(events, 232 if name == "event_shaper_matrix.jsonl" else 261, name)
+
+    def test_negative_degree_uses_floor_division_and_positive_pitch_class(self):
+        self.assertEqual(generated_pitch(
+            root=60, scale_class=1, low=0, high=127, mode=0,
+            degree=-1, octave=0, previous_pitch=60,
+        ), 58)
+
+    def test_out_of_range_candidate_uses_nearest_matching_class_to_mode_center(self):
+        self.assertEqual(generated_pitch(
+            root=60, scale_class=1, low=50, high=68, mode=1,
+            degree=3, octave=1, previous_pitch=67,
+        ), 53)
+
+    def test_mode_center_ties_keep_lower_note(self):
+        self.assertEqual(generated_pitch(
+            root=60, scale_class=1, low=48, high=72, mode=0,
+            degree=0, octave=2, previous_pitch=48,
+        ), 48)
+
+    def test_previous_pitch_jump_is_corrected_by_octaves_within_range(self):
+        self.assertEqual(generated_pitch(
+            root=60, scale_class=1, low=43, high=91, mode=3,
+            degree=0, octave=-1, previous_pitch=77,
+        ), 60)
+
+    def test_rejects_inverted_note_range(self):
+        with self.assertRaises(ValueError):
+            generated_pitch(
+                root=60, scale_class=1, low=70, high=50, mode=0,
+                degree=0, octave=0, previous_pitch=60,
+            )
 
     def test_valid_selector_preserves_case(self):
         for selector, table in enumerate(PITCH_CANDIDATES):
