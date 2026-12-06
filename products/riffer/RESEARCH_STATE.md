@@ -32,6 +32,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - External evidence run against `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence`: 23 tests passed, 0 skipped.
 - Event-shaper model replay against the existing runtime matrices passed independently: 192 calls / 232 events / 228 note and velocity consumer checks, plus 175 calls / 261 events / 261 note and velocity consumer checks; both with zero mismatches.
 - The model and baseline now call descriptor byte `+0x0a` and event code `+0x20` neutral names where semantics are still open. This preserves the observed behavior without presenting a behavioral correlate as a proven UI/domain label.
+- Re-ran the source research checkout's full evidence-backed Riffer verification suite with Python 3.14: `deep_re_verify.py` ran 112 tests and passed. ResourceWarnings report unclosed reads in the old research scripts; no test failed. The suite checkout's own 23 tests also pass as recorded above.
 - Commit `5873661` pushed to `origin/main`.
 - This closes test portability only. It does not close the open runtime semantics in `0x8e73xx` or the generator as a whole.
 
