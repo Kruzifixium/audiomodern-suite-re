@@ -30,6 +30,8 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Parity tests now accept external runtime evidence via `RIFFER_EVIDENCE_DIR` and skip cleanly when it is absent. This preserves the clean-room repo without copying raw captures.
 - Offline test run: 23 tests, 17 passed, 6 skipped (external evidence absent).
 - External evidence run against `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence`: 23 tests passed, 0 skipped.
+- Event-shaper model replay against the existing runtime matrices passed independently: 192 calls / 232 events / 228 note and velocity consumer checks, plus 175 calls / 261 events / 261 note and velocity consumer checks; both with zero mismatches.
+- The model and baseline now call descriptor byte `+0x0a` and event code `+0x20` neutral names where semantics are still open. This preserves the observed behavior without presenting a behavioral correlate as a proven UI/domain label.
 - Commit `5873661` pushed to `origin/main`.
 - This closes test portability only. It does not close the open runtime semantics in `0x8e73xx` or the generator as a whole.
 

@@ -232,7 +232,7 @@ The event shaper `0x8e7290` (not `0x8e6250`, corrected 2026-12-03) writes a fixe
 | `+0x10` | duration in beats (gate fraction × step length) |
 | `+0x18` | generated velocity integer; clamped to `1..127` before writing |
 | `+0x1c` | copy of config `+0x68` (corrected: **not** previous pitch; the `[record-0x30]` read at `0x8e4e82` takes `+0x00` of the last record as the next call's previous-pitch argument) |
-| `+0x20` | articulation code: 3 = repeat/ratchet, 2 = tie flag, else descriptor byte `+0xa` (0/1) |
+| `+0x20` | derived code: 3 when repeat count > 1, else 2 when descriptor `+0x09` is set, else descriptor byte `+0x0a` |
 | `+0x24` | accent flag (descriptor `+0x08`) |
 | `+0x25` | tie flag (descriptor `+0x09`) |
 | `+0x28` | step index |
@@ -559,7 +559,7 @@ For every active step bit, `0x8e4ae0` calls `0x8e6250` then `0x8e7290` (`0x8e4e3
 | stack 7 | output `std::vector` of `0x30` event records |
 | stack 8 | MT19937 state |
 
-Step descriptor written by `0x8e6250`: `+0x00` scale degree, `+0x04` octave, `+0x08` accent flag, `+0x09` tie flag, `+0x0a` second articulation flag (semantic name OPEN; feeds articulation code 1), `+0x0c` repeat count (default 1; 2 or 3 when the cfg `+0x6f`-gated repeat roll succeeds; forced to 1 when cfg `+0x58 == 6`), `+0x10` gate multiplier `(accent ? 1.08 : 1.0) + (tie or flag+0xa ? 0.35 : 0)`. Flags `+0x09/+0x0a` are only rolled when the next active step is adjacent (`step+1 == next`); otherwise they stay 0.
+Step descriptor written by `0x8e6250`: `+0x00` scale degree, `+0x04` octave, `+0x08` accent flag, `+0x09` tie flag, `+0x0a` byte with unknown semantic name (feeds the derived code when repeat and tie branches do not apply), `+0x0c` repeat count (default 1; 2 or 3 when the cfg `+0x6f`-gated repeat roll succeeds; forced to 1 when cfg `+0x58 == 6`), `+0x10` gate multiplier `(accent ? 1.08 : 1.0) + (tie or byte+0xa ? 0.35 : 0)`. Flags `+0x09/+0x0a` are only rolled when the next active step is adjacent (`step+1 == next`); otherwise they stay 0.
 
 ### Descriptor articulation rolls in `0x8e6250` (RUNTIME VERIFIED, 2026-12-03)
 Each roll is `hit = clamp(p, 0, 1) >= u`, with `u` from `generate_canonical<float>` on the generator's MT19937 (float32 arithmetic):
@@ -608,7 +608,7 @@ elif step & 3 == 0: v += int(cfg[+0x64] * cfg[+0x44] * 0.62)        # beat accen
 if desc.accent:     v += int(cfg[+0x44] * 20)                        # flagged accent
 v  = 1 if v < 2 else min(v, 127)                                     # truncation (cvttss2si), then clamp
 ```
-**Other record fields**: `+0x00` pitch, `+0x1c = cfg[+0x68]`, `+0x20` articulation (3 repeat / 2 tie / desc `+0x0a`), `+0x24` accent flag, `+0x25` tie flag, `+0x28` step, `+0x2c` repeat index.
+**Other record fields**: `+0x00` pitch, `+0x1c = cfg[+0x68]`, `+0x20` derived code (3 when repeat count > 1 / 2 when desc `+0x09` is set / otherwise desc `+0x0a`), `+0x24` accent flag, `+0x25` tie flag, `+0x28` step, `+0x2c` repeat index.
 
 Constants: `0.45@0x9ea0a8`, `0.68@0xa2cf24`, `0.05@0x9ea0b4`, `1.35@0xa5e678/0xa5d3f8`, `1.0@0xa5d3fc`, `1.08@0xa5e67c`, `0.82@0xa5d400` (double), `0.62@0xa2cee4`, `20.0@0xa28d90`. All are rip-relative globals with no style branch inside `0x8e7290`, so they are **style-independent** (STATIC VERIFIED); style/profile dependence enters only through cfg/prof field values and the cfg `+0x58 == 6` repeat suppression in `0x8e6250`.
 

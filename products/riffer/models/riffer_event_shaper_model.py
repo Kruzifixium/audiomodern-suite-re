@@ -51,7 +51,7 @@ class Desc:
     octave: int
     accent: int   # +8
     tie: int      # +9
-    slide: int    # +0xa  (semantic name INFERRED)
+    byte_a: int   # +0xa (behavior observed; semantic name unknown)
     repeats: int  # +0xc
     gate_mul: float  # +0x10
 
@@ -65,10 +65,10 @@ def gate_fraction(cfg: Cfg, prof_0c: float, d: Desc, step: int, nxt: int) -> np.
     x = f32(f32(prof_0c) * K_DUR_SCALE) + K_DUR_BASE
     x = f32(x * f32(cfg.length))
     x = f32(x * f32(d.gate_mul))
-    cap = K_GATE_LONG if d.tie else (K_GATE_LONG if d.slide else K_GATE_NORMAL)
+    cap = K_GATE_LONG if d.tie else (K_GATE_LONG if d.byte_a else K_GATE_NORMAL)
     g = min(cap, max(K_GATE_FLOOR, x))
     g_adj = min(g, K_GATE_ADJ) if step + 1 == nxt else g
-    return g_adj if (d.tie or d.slide) else g
+    return g_adj if (d.tie or d.byte_a) else g
 
 
 def duration(cfg: Cfg, prof_0c: float, d: Desc, step: int, nxt: int) -> float:
@@ -101,10 +101,10 @@ def onset_deterministic(cfg: Cfg, step: int) -> float:
     return max(t, 0.0)
 
 
-def articulation(d: Desc) -> int:
+def derived_mode_code(d: Desc) -> int:
     if d.repeats > 1:
         return 3
-    return 2 if d.tie else d.slide
+    return 2 if d.tie else d.byte_a
 
 
 def check(path: str) -> int:
@@ -165,7 +165,7 @@ def check(path: str) -> int:
                 "onset": (t, k * sub + c["onset"]),
                 "velocity": (vel, velocity(cfg, d, step, jit[k])),
                 "+0x1c": (meta, cfg.meta),
-                "+0x20": (art, articulation(d)),
+                "+0x20": (art, derived_mode_code(d)),
                 "+0x24": (b24, d.accent),
                 "+0x25": (b25, d.tie),
                 "+0x28": (stp, step),
