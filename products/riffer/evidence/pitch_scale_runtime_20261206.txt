@@ -1,0 +1,19 @@
+Riffer 4.1.0 pitch scale-class runtime matrix
+Date: 2026-12-06
+
+Target binary: /home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205
+Target SHA-256: 56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79
+Target Build ID: 96d35eff65b2a8a0b34260fd54fdcd32a7133caa
+
+Procedure:
+- Started the pristine executable under GDB in a private Xvfb display.
+- Used a temporary HOME and isolated XDG config/data/cache directories.
+- At each 0x8e7290 event-shaper entry, temporarily overrode normalized config +0x04 with each integer 0..9 in rotation. The probe saved and restored the original config bytes at function return.
+- Captured 120 event-shaper calls: 12 calls for each selector. Each call appended one 0x30-byte event record.
+- The clean-room generated_pitch() model matched event +0x00 for all 120 records (0 mismatches).
+- No binary patch was made; the runtime override was in-process and restored on every return. No import/export or unlock action was used.
+
+External raw capture:
+- /home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/pitch_scale_runtime_20261206.jsonl
+- SHA-256: ac62bbbf649f10a036769c00be6ccffaf671775d5f706c2e452414c7da174b9f
+- 356 total JSONL rows including event-shaper, note-consumer, and velocity-consumer records; 120 event-shaper rows are used by the all-selector regression test.

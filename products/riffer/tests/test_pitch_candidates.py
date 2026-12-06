@@ -77,6 +77,41 @@ class PitchCandidateTableTests(unittest.TestCase):
                     events += 1
             self.assertEqual(events, 232 if name == "event_shaper_matrix.jsonl" else 261, name)
 
+    def test_pitch_formula_matches_runtime_for_all_ten_scale_classes(self):
+        evidence = os.environ.get("RIFFER_EVIDENCE_DIR")
+        if not evidence:
+            self.skipTest("native runtime evidence is external; set RIFFER_EVIDENCE_DIR")
+        path = Path(evidence) / "pitch_scale_runtime_20261206.jsonl"
+        rows = []
+        with path.open(encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    row = json.loads(line)
+                    if "cfg" in row:
+                        rows.append(row)
+        self.assertEqual(len(rows), 120)
+        counts = {selector: 0 for selector in range(10)}
+        events = 0
+        for row in rows:
+            cfg = bytes.fromhex(row["cfg"])
+            desc = bytes.fromhex(row["desc"])
+            root_note, selector, low, high, mode = struct.unpack_from("<5i", cfg)
+            degree, octave = struct.unpack_from("<ii", desc)
+            self.assertIn(selector, counts)
+            counts[selector] += 1
+            expected_pitch = generated_pitch(
+                root=root_note, scale_class=selector, low=low, high=high,
+                mode=mode, degree=degree, octave=octave,
+                previous_pitch=row["prev"],
+            )
+            for event_hex in row["events"]:
+                self.assertEqual(
+                    struct.unpack_from("<i", bytes.fromhex(event_hex))[0],
+                    expected_pitch, f"call={row['call']} scale_class={selector}",
+                )
+                events += 1
+        self.assertEqual(counts, {selector: 12 for selector in range(10)})
+        self.assertEqual(events, 120)
     def test_negative_degree_uses_floor_division_and_positive_pitch_class(self):
         self.assertEqual(generated_pitch(
             root=60, scale_class=1, low=0, high=127, mode=0,

@@ -18,7 +18,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 ## Still open / highest-value
 
 1. Close remaining generator/profile semantics with runtime evidence.
-2. Extend runtime pitch-parity captures beyond scale class 1; the `0x8e7290` formula now matches the complete existing baseline/gate matrices.
+2. CLOSED: `0x8e7290` pitch formula and all ten candidate selectors now match controlled runtime captures (120/120 across selectors 0..9).
 3. Identify which Riffer subsystems can provide evidence for an Audiomodern shared core.
 4. Then move to Soundbox Group-S → preset/state → engine/audio.
 
@@ -36,16 +36,23 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 - Removed the event-shaper model's NumPy runtime dependency while preserving explicit IEEE-754 binary32 rounding; added unit coverage for rounding, swing offsets, repeated gates, velocity clamps and the neutral derived-code behavior. Replay against both event-shaper runtime matrices remained exact (zero mismatches); suite tests now run without an external numeric package.
 - The suite-level export implementation/regression path is now covered by the fixed-seed native MIDI capture parity test and the writer tests; the remaining export gap is breadth across all visible styles/internal profile families, rather than a missing suite model.
 - Commit `5873661` pushed to `origin/main`.
-- This closes test portability only. It does not close the remaining runtime semantics in `0x8e73xx` or the generator as a whole. Static pitch-candidate tables were subsequently mapped on 2026-12-06; runtime selector and full formula parity remain open.
+- Historical note, superseded by later evidence in this file: test portability alone did not close the runtime semantics. The pitch table, formula, and full selector domain were subsequently closed with static and controlled runtime evidence; other generator/profile semantics remain open.
 
 ## Pitch candidate update — 2026-12-06
 
 - Corrected the prior misclassification of `0x8e7b30`: it allocates one of ten signed `int32` pitch-candidate arrays; selector comes from normalized generator config `+0x04` (scale class).
 - Added the clean-room table model and regression tests, including the native default for selectors outside `0..9`. The existing UI-config mapping resolves its visible scale IDs into this table domain.
-- Runtime cross-check: captured event-shaper matrices show config `+0x04 = 1` for 192 baseline and 175 gate rows. Other selector arrays are statically decoded; all visible-scale runtime cases and full note formula parity remain open.
-- Suite tests: 38 passed with `RIFFER_EVIDENCE_DIR` set; runtime pitch regression covers 232 baseline and 261 gate records, with scale class 1 across 192 baseline and 175 gate rows. The full source verification suite ran 112 tests and passed.
+- Runtime cross-check: captured event-shaper matrices show config `+0x04 = 1` for 192 baseline and 175 gate rows. A controlled runtime override then exercised every selector 0 through 9 and matched 120/120 event pitch values; the full formula and selector domain are closed. UI scale-to-class mapping is separately modeled; visible style/profile semantics remain open.
+- Suite tests: 40 passed with `RIFFER_EVIDENCE_DIR` set; runtime pitch regression covers the 493 baseline/gate records and 120 all-selector records. The full source verification suite ran 112 tests and passed.
 - Commits pushed: `22e377f` (table mapping), `c675cf9` (scale-class connection).
 
 ## Evidence policy
 
 Raw runtime logs, generated MIDI files, proprietary binaries, installer archives and factory preset content stay in the local research checkout unless there is a clear, legally appropriate reason to publish them. This repository stores reproducible models, tests and factual research notes.
+
+
+## All-selector pitch runtime verification — 2026-12-06
+
+- A GDB probe used the pristine Riffer 4.1.0 binary, isolated HOME/XDG directories, and a temporary in-process config override that was restored after each event-shaper call. No binary patch was made; locked export/import features were not accessed.
+- Selectors 0 through 9 each received 12 event-shaper calls. The clean-room pitch model matched all 120 emitted pitch fields exactly. Raw capture remains external at `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/pitch_scale_runtime_20261206.jsonl` (SHA-256 `ac62bbbf649f10a036769c00be6ccffaf671775d5f706c2e452414c7da174b9f`).
+- The full formula is now verified across the complete table selector domain. Visible style/profile closure and the remaining generator breadth are still open.
