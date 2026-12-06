@@ -26,7 +26,7 @@ The prior Riffer research checkout is clean on `main` and contains substantial v
 ## Verification receipt — 2026-12-06
 
 - Suite checkout verified on `main`; Riffer executable Build ID matches the recorded `96d35eff65b2a8a0b34260fd54fdcd32a7133caa`.
-- The executable's current SHA-256 is `71701aa9005411f419c72d04336fe182ca45f5c8c2afdaa18421c1cc92962adf`; the prior handoff's digest does not match this live file. Build ID alone does not establish byte identity, so binary-derived notes should be rechecked against this copy before relying on offsets.
+- The installed `Riffer 4` SHA-256 is `71701aa9005411f419c72d04336fe182ca45f5c8c2afdaa18421c1cc92962adf`, while the preserved `Riffer 4.orig-20261205` exactly matches the handoff's pristine digest `56a0f649f4198304ec92bb603d24991a40480583c0ff24f727bf6956fc891f79`. Both report Build ID `96d35eff65b2a8a0b34260fd54fdcd32a7133caa`. The mismatch is consistent with the previously documented experimental local patch; use the preserved pristine file for static binary-derived claims and do not treat same Build ID as byte identity.
 - Parity tests now accept external runtime evidence via `RIFFER_EVIDENCE_DIR` and skip cleanly when it is absent. This preserves the clean-room repo without copying raw captures.
 - Offline test run: 23 tests, 17 passed, 6 skipped (external evidence absent).
 - External evidence run against `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence`: 23 tests passed, 0 skipped.
