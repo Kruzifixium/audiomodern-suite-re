@@ -1,0 +1,26 @@
+# Proprietary/local artifacts
+*.vst
+*.vst3
+*.component
+*.clap
+*.dll
+*.dylib
+*.so
+*.exe
+*.app
+*.pkg
+*.deb
+*.rpm
+*.zip
+*.dmg
+
+# Local analysis output
+build/
+out/
+.tmp/
+*.log
+
+# Secrets
+.env
+*.key
+*.pem
