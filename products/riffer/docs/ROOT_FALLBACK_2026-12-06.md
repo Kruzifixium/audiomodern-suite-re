@@ -17,6 +17,17 @@ The helper has exactly two direct call sites in the reference binary:
 
 Both callers place the helper result into the generated root/pitch value.
 
+The FILL call at 0x8accb2 is now argument-level verified:
+
+- RDI = track + 0x8a8 (the note/pitch lookup object)
+- ESI = style + 0x08
+- EDX = style + 0x10
+- ECX = style + 0x14
+
+The first call site at 0x8ac38f is verified as a direct helper call with the
+lookup object in RDI; its remaining integer arguments are inherited from the
+surrounding pitch-preparation path and remain intentionally unlabeled here.
+
 ## Helper behavior
 
 Function 0x8daa60:

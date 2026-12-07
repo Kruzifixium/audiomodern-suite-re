@@ -55,6 +55,14 @@ class RootFallbackTests(unittest.TestCase):
         self.assertIn("cmovl	ecx, ebp", asm)
         self.assertIn("mov	eax, ebx", asm)
 
+    def test_fill_callsite_passes_track_and_style_bounds(self) -> None:
+        asm = self.disasm(0x8ACC92, 0x8ACCB7)
+        self.assertIn("lea\trdi, [rax + 0x8a8]", asm)
+        self.assertIn("mov\tesi, dword ptr [rax + 0x8]", asm)
+        self.assertIn("mov\tedx, dword ptr [rax + 0x10]", asm)
+        self.assertIn("mov\tecx, dword ptr [rax + 0x14]", asm)
+        self.assertIn("call\t0x8daa60", asm)
+
     def test_lookup_helper_is_tree_based_and_bounded_to_midi_range(self) -> None:
         asm = self.disasm(0x841590, 0x8417D3)
         self.assertIn("cmp	r9d, 0x7f", asm)
