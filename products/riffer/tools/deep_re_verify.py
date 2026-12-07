@@ -7,11 +7,18 @@ execute or reproduce proprietary source code.
 from __future__ import annotations
 
 import hashlib
+import os
 import struct
+import sys
 import subprocess
 import unittest
 from pathlib import Path
 
+
+TOOL_DIR = Path(__file__).resolve().parent
+MODEL_DIR = TOOL_DIR.parent / "models"
+if str(MODEL_DIR) not in sys.path:
+    sys.path.insert(0, str(MODEL_DIR))
 
 BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4")
 PRISTINE_BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4.orig-20261205")
@@ -940,7 +947,7 @@ class RifferDeepRETests(unittest.TestCase):
             self.assertIn(f"[r14 + {offset}]", asm)
 
 
-EVIDENCE = Path(__file__).resolve().parent / "evidence"
+EVIDENCE = Path(os.environ.get("RIFFER_EVIDENCE_DIR", TOOL_DIR / "evidence"))
 
 
 def f32_at(raw: bytes, address: int) -> float:
@@ -1064,7 +1071,7 @@ class EventShaperTests(unittest.TestCase):
 
     def _desc(self, **kw):
         m = self._model()
-        base = dict(degree=0, octave=0, accent=0, tie=0, slide=0, repeats=1, gate_mul=1.0)
+        base = dict(degree=0, octave=0, accent=0, tie=0, byte_a=0, repeats=1, gate_mul=1.0)
         base.update(kw)
         return m.Desc(**base)
 
@@ -1094,9 +1101,9 @@ class EventShaperTests(unittest.TestCase):
         rat = self._desc(repeats=2)
         self.assertAlmostEqual(m.duration(cfg, 0.6, rat, 0, 2), 0.171 / 2, places=6)
         self.assertAlmostEqual(m.duration(self._cfg(length=2.5), 0.6, rat, 0, 2), 0.82 * 0.125, places=9)
-        self.assertEqual(m.articulation(rat), 3)
-        self.assertEqual(m.articulation(self._desc(tie=1)), 2)
-        self.assertEqual(m.articulation(self._desc(slide=1)), 1)
+        self.assertEqual(m.derived_mode_code(rat), 3)
+        self.assertEqual(m.derived_mode_code(self._desc(tie=1)), 2)
+        self.assertEqual(m.derived_mode_code(self._desc(byte_a=1)), 1)
 
     def test_model_onset_swing(self) -> None:
         m = self._model()
@@ -1128,7 +1135,7 @@ class EventShaperTests(unittest.TestCase):
                      "K_RATCHET_GATE": 0.5, "K_BEAT_ACCENT": 0.5, "K_ACCENT_VEL": 10.0}
         for name, value in mutations.items():
             old = getattr(m, name)
-            setattr(m, name, value if isinstance(old, float) and not isinstance(old, m.f32) else m.f32(value))
+            setattr(m, name, value if isinstance(old, float) else m.f32(value))
             try:
                 broken = any(self._replay(f) for f in ("event_shaper_matrix.jsonl",
                                                        "event_shaper_gate.jsonl"))
