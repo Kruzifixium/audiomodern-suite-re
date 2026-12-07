@@ -16,6 +16,7 @@ from group_state_decode import (  # noqa: E402
 
 
 SPECTRA_PACK_AMX = os.environ.get("SOUNDBOX_PACK_AMX")
+SOUNDBOX_GROUP_FIXTURE = os.environ.get("SOUNDBOX_GROUP_FIXTURE")
 SPECTRA_VARIABLE_OFFSETS = (
     2,
     6,
@@ -49,6 +50,16 @@ class GroupStateCodecTests(unittest.TestCase):
             with self.subTest(bad_low_bits=bad_low_bits):
                 with self.assertRaisesRegex(ValueError, "padding bits"):
                     decode_group_state("A" * 102 + malformed_tail)
+
+    @unittest.skipUnless(SOUNDBOX_GROUP_FIXTURE, "set SOUNDBOX_GROUP_FIXTURE to an external .sbgrp fixture")
+    def test_standalone_group_file_roundtrips(self) -> None:
+        group_file = Path(SOUNDBOX_GROUP_FIXTURE)
+        states = load_group_states(group_file)
+        self.assertEqual(len(states), 1)
+        self.assertEqual(states[0].group_name, "SOL_Aqua")
+        self.assertIsNone(states[0].sample_index)
+        self.assertEqual(len(states[0].decoded), 77)
+        self.assertEqual(encode_group_state(states[0].decoded), states[0].text)
 
     @unittest.skipUnless(SPECTRA_PACK_AMX, "set SOUNDBOX_PACK_AMX to the external Spectra pack.amx")
     def test_spectra_58_group_corpus_roundtrips_and_matches_sparse_offsets(self) -> None:

@@ -75,24 +75,36 @@ def encode_group_state(data: bytes) -> str:
     return encoded
 
 
-def load_group_states(pack_amx: str | Path) -> list[GroupState]:
-    """Extract and decode all Group <S> payloads from a pack.amx file."""
-    root = ET.parse(pack_amx).getroot()
-    groups = root.find("Groups")
-    if groups is None:
-        raise ValueError("pack.amx has no Groups element")
+def load_group_states(source: str | Path) -> list[GroupState]:
+    """Extract and decode Group <S> payloads from a Soundbox pack or .sbgrp file."""
+    path = Path(source)
+    root = ET.parse(path).getroot()
+
+    if root.tag == "Audiomodern.Soundbox_Group":
+        groups = [root]
+        fallback_name = path.stem
+    else:
+        groups_node = root.find("Groups")
+        if groups_node is None:
+            raise ValueError(
+                f"{path.name} has no Soundbox Group element or Groups collection"
+            )
+        groups = groups_node.findall("Audiomodern.Soundbox_Group")
+        fallback_name = ""
 
     result: list[GroupState] = []
-    for group in groups.findall("Audiomodern.Soundbox_Group"):
+    for group in groups:
         node = group.find("S")
         if node is None or node.text is None:
-            raise ValueError(f"group {group.attrib.get('name', '<unnamed>')!r} has no <S> payload")
+            raise ValueError(
+                f"group {group.attrib.get('name', fallback_name or '<unnamed>')!r} has no <S> payload"
+            )
         raw_index = node.attrib.get("f", "")
         sample_index = int(raw_index) if raw_index.isdigit() else None
         text = node.text
         result.append(
             GroupState(
-                group_name=group.attrib.get("name", ""),
+                group_name=group.attrib.get("name", "") or fallback_name,
                 sample_index=sample_index,
                 text=text,
                 decoded=decode_group_state(text),
