@@ -1339,10 +1339,10 @@ the three directly observable output lanes.
 - +0x3c feeds the octave/vertical-displacement path and writes descriptor +0x04.
   A targeted runtime matrix of 32 calls at each of 0.0/0.5/1.0 produced
   distinct +0x04 distributions.
-- +0x4c feeds the secondary log/RNG threshold and writes descriptor +0x0a.
-  Values 0.0/0.5/1.0 were exercised in 31 calls each and the path was observed,
-  but the captured activation window did not establish a reliable monotonic
-  output separation. Its product/UI semantic name therefore remains open.
+- +0x4c feeds the secondary log/RNG threshold and changes descriptor +0x00.
+  Values 0.0/0.5/1.0 were exercised in 31 calls each; a deeper 222-row matrix
+  shows distinct +0x00 distributions while descriptor +0x0a remains zero in the
+  targeted activation window. Its product/UI semantic name therefore remains open.
 - Exact visible/UI semantic names remain open and are not inferred from the
   binary alone.
 

@@ -86,6 +86,28 @@ class DescriptorLaneRuntimeTests(unittest.TestCase):
             "cfg+0x3c failed differential descriptor+0x04 separation",
         )
 
+    def test_cfg_4c_changes_descriptor_degree_output(self) -> None:
+        rows = load_rows("descriptor_4c_deep_20261206.jsonl")
+        groups = {
+            value: [
+                row
+                for row in rows
+                if row.get("row") == f"cfg:4c:f:{value}"
+            ]
+            for value in ("0.0", "0.5", "1.0")
+        }
+        self.assertTrue(all(len(group) >= 25 for group in groups.values()))
+        output_sets = {
+            value: {descriptor_i32(row, 0) for row in group}
+            for value, group in groups.items()
+        }
+        self.assertTrue(all(len(values) > 1 for values in output_sets.values()))
+        self.assertNotEqual(
+            output_sets["0.0"],
+            output_sets["1.0"],
+            "cfg+0x4c failed differential descriptor+0x00 separation",
+        )
+
     def test_cfg_4c_receipt_is_exercised_but_not_overclaimed(self) -> None:
         rows = load_rows("descriptor_targeted_runtime_20261206.jsonl")
         for value in ("0.0", "0.5", "1.0"):
