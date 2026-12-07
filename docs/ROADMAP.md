@@ -102,6 +102,10 @@ Only promote a component to “shared core” after evidence from multiple produ
 ### M4 — Third-Product Confirmation
 **Goal:** test whether the emerging shared model generalizes.
 
+**Current candidate: Chordjam 1.5.0.** Existing local RE provides a working VST2 runtime harness, a writable XML state chunk, and controlled runtime closure for root/scale/chord/velocity/inversion axes. The canonical suite now carries the clean-room findings and state model. Raw plugin/chunk/runtime artifacts remain external.
+
+**Status:** evidence-backed candidate; shared-core conclusions still provisional.
+
 Select the third product based on evidence/value, not product-name symmetry.
 
 Candidate families can include other Audiomodern instruments/effects, but selection follows the strongest shared-core hypotheses.
