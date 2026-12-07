@@ -53,3 +53,71 @@ def normalize_input_velocity(input_velocity: int, state_velocity: int) -> int:
     if not 0 <= state_velocity <= 127:
         raise ValueError("state velocity out of range")
     return (input_velocity * state_velocity) // 127
+
+
+VERIFIED_CHORD_VOICINGS: dict[int, tuple[int, ...]] = {
+    0: (60, 64, 67),
+    1: (60, 64, 67, 69),
+    2: (60, 64, 67, 71),
+    3: (60, 64, 67, 71, 74),
+    4: (60, 63, 67),
+    5: (60, 63, 67, 71),
+    6: (60, 63, 67, 69),
+    7: (60, 63, 67, 70),
+    8: (60, 63, 67, 70, 74),
+    9: (60, 63, 68, 70),
+    10: (60, 63, 67, 70, 73),
+    11: (60, 63, 67, 71, 74),
+    12: (60, 64, 68),
+    13: (60, 64, 68, 70, 74),
+    14: (60, 64, 68, 71),
+    15: (60, 64, 68, 70),
+    16: (60, 64, 68, 71, 74),
+    17: (60, 63, 66),
+    18: (60, 63, 66, 69),
+    19: (60, 63, 66, 69, 74),
+    20: (60, 63, 66, 69, 73),
+    21: (60, 63, 66, 70),
+    22: (60, 63, 66, 70, 74),
+    23: (60, 63, 66, 70, 73),
+    24: (60, 64, 66, 70),
+    25: (60, 64, 67, 70),
+    26: (60, 64, 67, 70, 74),
+    27: (60, 64, 67, 70, 73),
+    28: (60, 64, 67, 70, 75),
+    29: (60, 64, 68, 70, 73),
+    30: (60, 64, 67, 74),
+    31: (60, 64, 67, 77),
+    32: (60, 64, 67, 69, 74),
+    33: (60, 64, 67, 70, 77),
+    34: (60, 64, 67, 69, 70),
+    35: (60, 63, 67, 74),
+    36: (60, 63, 67, 77),
+    37: (60, 63, 67, 69, 74),
+    38: (60, 63, 67, 70, 77),
+    39: (60, 63, 67, 69, 70),
+    40: (60, 64, 67, 71, 77),
+    41: (60, 63, 67, 71, 77),
+    42: (60, 64, 67, 69, 71),
+    43: (60, 65, 67, 71),
+    44: (60, 63, 67, 69),
+    45: (60, 62, 67),
+    46: (60, 65, 67),
+    47: (60, 65, 67, 69),
+    48: (60, 65, 67, 70),
+    49: (60, 65, 67, 70, 73),
+    50: (60, 65, 67, 70, 74),
+    51: (60, 65, 67, 71, 74),
+}
+
+
+def verified_chord_voicing(chord: int) -> tuple[int, ...]:
+    """Return the runtime-verified default voicing for chord enum 0..51.
+
+    The tuple is intentionally literal: it captures the observed VST2 output
+    rather than guessing a generic chord-interval algorithm.
+    """
+    try:
+        return VERIFIED_CHORD_VOICINGS[chord]
+    except KeyError as exc:
+        raise ValueError("verified chord voicing domain is 0..51") from exc

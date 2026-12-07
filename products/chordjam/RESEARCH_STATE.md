@@ -35,12 +35,19 @@ Soundbox generalize beyond those products.
 
 1. Close the exact Chordjam state/chunk field mapping beyond the already verified
    axes.
-2. Close chord enum 16..55 against the embedded label table and runtime voicing.
-3. Close MIDI mapping trigger IDs 14..55 and pad assignment serialization.
-4. Determine trigger randomization seed/state behavior under repeated identical
+2. Resolve enum-to-label alignment for the runtime-verified chord domain 0..51.
+3. Investigate the timeout boundary observed at chord enums 52..55.
+4. Close MIDI mapping trigger IDs 14..55 and pad assignment serialization.
+5. Determine trigger randomization seed/state behavior under repeated identical
    chunks and inputs.
-5. Compare the Chordjam state/container conventions against Riffer and Soundbox
+6. Compare the Chordjam state/container conventions against Riffer and Soundbox
    before declaring any shared Audiomodern core.
+
+## Runtime-verified chord enum domain — 2026-12-07
+
+Direct VST2 runtime probing closed stable NoteOn voicings for chord enums 0..51. The exact tuple matrix is documented in docs/CHORD_ENUM_RUNTIME_2026-12-07.md and represented by VERIFIED_CHORD_VOICINGS in the clean-room state model.
+
+Enums 52..55 remain unclassified: controlled probes accepted the state chunk but did not produce stable NoteOn output and hit the probe timeout. This is a runtime boundary, not a proof that the values are invalid.
 
 ## Evidence boundary
 

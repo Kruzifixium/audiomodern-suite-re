@@ -277,10 +277,18 @@ scaleTrigger=1 was probed with one-hot scales 0,1,2,5,9,10,41 and chord=0. The o
 Do not infer scale-trigger mask semantics from rootTrigger semantics. The binary contains real states with chordTrigger=1 and selective chordsTriggered masks, but no embedded state with scaleTrigger=1 was found in the sampled XML corpus.
 
 
+## Runtime-verified chord enum matrix (2026-12-07)
+
+With scale=0, root=0 and a C4 trigger at velocity 100, direct VST2 state mutation produced stable NoteOn voicings for chord enums 0..51. The exact runtime tuples are captured in CHORD_ENUM_RUNTIME_2026-12-07.md and represented in the clean-room state model as VERIFIED_CHORD_VOICINGS.
+
+The runtime boundary at enum 52 is not closed: a 4207-byte chunk was accepted by effSetChunk but produced no NoteOn and required a 20-second timeout. Enums 53..55 likewise failed to yield stable output in controlled probes. These values remain UNCLASSIFIED rather than being declared invalid.
+
+The exact enum-to-name mapping is still open. The binary contains a large chord-name/alias table, but its positional relationship to the runtime enum sequence has not been independently proven.
+
+
 ## Next state probes
-- invertChord + chordInversion after enabling invertChord
-- velocityRangeMin/Max mapping with absoluteVelocity=0
-- scale 0..47 with fixed chord/root
-- exact chord enum 16..55
+- exact chord enum-to-label alignment for the verified 0..51 runtime matrix
 - Trigger masks / randomization behavior under repeated identical seeds/states
+- scaleTrigger behavior beyond the currently negative one-hot probes
 - MIDI Mapping trigger IDs 14..55
+- investigate the runtime timeout boundary at chord enums 52..55
