@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTS = ('riffer', 'chordjam', 'soundbox', 'gatelab', 'suite')
+PRODUCTS = ('riffer', 'chordjam', 'soundbox', 'gatelab', 'playbeat', 'freezr', 'suite')
 CHILD = '''import sys, unittest
 suite = unittest.defaultTestLoader.discover(sys.argv[1])
 result = unittest.TextTestRunner(verbosity=2).run(suite)
@@ -33,8 +33,10 @@ def main() -> int:
         spectra = soundbox / 'free-packs/range-probe/spectra'
         paths = {
             'CHORDJAM_AUDIT_DIR': lab / 'products/chordjam/runtime/audit-20261208',
+            'CHORDJAM_HOST_V3_DIR': lab / 'products/chordjam/runtime/host-v3-20261208',
             'CHORDJAM_HOST_V2_DIR': lab / 'products/chordjam/runtime/host-v2-20261208',
             'CHORDJAM_MATRIX_TSV': lab / 'products/chordjam/vst2_harness/matrix.tsv',
+            'SUITE_AUDIO_V2_DIR': lab / 'suite-audio-v2',
             'SUITE_VST3_EVIDENCE_DIR': lab / 'suite-audit-bridge-home',
             'GATELAB_AUDIO_EVIDENCE_DIR': lab / 'suite-audio-runtime',
             'GATELAB_EVIDENCE_DIR': lab / 'products/gatelab/runtime-audit-bridge-home',

@@ -23,6 +23,7 @@ This is independent research. Do not commit proprietary binaries, copyrighted co
 
 ## Audit and verification
 
+- [Native differential closures — 2026-12-08](docs/RESEARCH_CLOSURES_2026-12-08.md)
 - [Suite RE continuation — 2026-12-08](docs/SUITE_RE_CONTINUATION_2026-12-08.md)
 - [RE Studio suite audit — 2026-12-08](docs/AUDIT_2026-12-08.md)
 - Local full evidence replay: `python3 tools/verify_suite.py --lab-root ../audiomodern-re --strict`. External evidence remains outside Git; strict mode rejects skipped tests.
