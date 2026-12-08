@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTS = ('riffer', 'chordjam', 'soundbox', 'gatelab', 'playbeat', 'freezr', 'suite')
+PRODUCTS = ('riffer', 'chordjam', 'soundbox', 'gatelab', 'playbeat', 'freezr', 'loopmix', 'suite')
 CHILD = '''import sys, unittest
 suite = unittest.defaultTestLoader.discover(sys.argv[1])
 result = unittest.TextTestRunner(verbosity=2).run(suite)
@@ -40,6 +40,9 @@ def main() -> int:
             'SUITE_VST3_EVIDENCE_DIR': lab / 'suite-audit-bridge-home',
             'GATELAB_AUDIO_EVIDENCE_DIR': lab / 'suite-audio-runtime',
             'GATELAB_EVIDENCE_DIR': lab / 'products/gatelab/runtime-audit-bridge-home',
+            'RIFFER_NATIVE_RUNTIME_DIR': lab / 'riffer-4.1.0/runtime-20261208-pristine',
+            'LOOPMIX_NATIVE_DIR': lab / 'suite-audit-bridge-home/Loopmix_Trial-evidence',
+            'LOOPMIX_PRESET_DIR': lab / 'suite-audit-wineprefix/drive_c/users/kruzi/AppData/Roaming/Audiomodern/Loopmix_Trial/Presets/Factory',
             'RIFFER_EVIDENCE_DIR': lab / 'riffer-4.1.0/evidence',
             'SOUNDBOX_AUDIO_EVIDENCE_DIR': soundbox / 'evidence/spectra-nonzero-audio-2026-12-05',
             'SOUNDBOX_PACK_AMX': spectra / 'inspect/pack.amx',

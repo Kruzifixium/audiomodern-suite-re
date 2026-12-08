@@ -68,3 +68,43 @@ not native runtime evidence.
 
 Repro scripts: tools/native_probes. Replay:
 python3 tools/verify_suite.py --lab-root ../audiomodern-re --strict.
+
+## Riffer pristine native transport
+Official 4.1.0 installer extracted without executing setup. Standalone, VST3
+and CLAP hashes agree with its payload manifest; the installed untouched
+VST3/CLAP agree as well. Isolated Carla state roundtrip exposes 2,204 parameters,
+1 MIDI input/output and 2 audio outputs. The 55,359-byte amst component state
+roundtrips byte-identically. The separate private PipeWire/JACK run closed
+cleanly. At 48 kHz, 120 BPM in Playback mode, stopped transport emits zero
+events; rolling captures with and without a C4 input trigger each contain
+24 Note-Ons with identical channel, pitch, velocity and timing up to a 2,048
+sample start shift. Relative onset grid is 6,000 samples within one sample.
+The captures begin after transport start, not at the first event; complete
+start, loop wrap, note lifecycle and generalized generation parity are open.
+Carla logged a port assertion during startup but completed the capture and
+closed successfully. Receipt tests verify hashes, parameters, logs and CSVs.
+Original capture scripts are in products/riffer/tools/midi-probe; external
+raw evidence is riffer-4.1.0/runtime-20261208-pristine.
+
+## Loopmix native state and preset structure
+The 4,239-byte native component has a VstW/CcnK/FBCh/Lpmx wrapper and a
+length-checked VC2 XML record at byte 176, plus 31 opaque trailer bytes.
+The new read-only model decodes the observed six-track state, 192-byte
+sequencer block, 24-byte dice block, six 74-byte track-dice blocks, and 24
+snapshot slots. All 26 installed factory preset XML files pass the decoder:
+25 have six 92-byte track blocks, INIT has six 93-byte blocks, as does the
+native state. The corpus is hashed externally; no preset contents are
+committed. Field semantics, loop processing, sample playback and snapshot
+behavior remain open. No WAV files were located in the isolated Wine prefix;
+122 distinct sample references were observed, not verified as playable.
+
+## Soundbox isolated native editor gate
+Original standalone loaded the official free Spectra pack and selected a
+preset in a private Xvfb session. Opening the Sample and Mapping Editor
+displayed the original application's explicit license-key requirement:
+"The Sample and Mapping Editor functions are currently locked".
+Evidence: products/soundbox/group-differential-20261208/screen6.png in the
+external lab. The dialog was dismissed and the isolated application closed.
+No activation, bypass or state mutation was attempted. Existing 75-byte
+Group-S codec and nonzero PCM receipts remain valid; direct mapping-field
+differential testing needs authorized editor access.
