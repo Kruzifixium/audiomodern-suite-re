@@ -14,7 +14,7 @@ Scope: independent interoperability and behavioral research. Native binaries, fa
 - 2 audio input/output channels, 1 MIDI input/output, 2111 host parameters: 31 controls + 2080 MIDI mapping slots.
 - Actual parameter edits to dryWet, shuffle, smooth, sequence length and quantization changed the serialized sequencer values. Baseline restored byte-exact. Length and quantization tested at all 32 + 12 normalized grid points: even length 2–64, quantization labels 1/1 through 1/64. Intermediate values are not extrapolated.
 - Native VC2! XML audiomodern.gatelab2_State with opaque 60-byte trailer. Host wrapper is JUCE XML + MemoryBlock encoding. Evidence directory products/gatelab/runtime-audit-bridge-home. Native VST3 SHA-256 b45f4cccb8adaeb6517caeff4582008753b43082e97197707cc002a35db6c81f.
-- Model and regression: products/gatelab. DSP/gate envelope waveform not yet measured.
+- Model and regression: products/gatelab. Native audio subsequently measured (see below).
 
 ### Soundbox 1.3.8
 - CORRECTION: prior 103-character → 77-byte interpretation was false. Every real Group-S record starts with literal 75. followed by 100 encoded characters. Payload = 75 bytes, little-endian six-bit ordering. Native encoder at 0x5906a0 confirms low-bit extraction (0x5907bb..0x59080d) and dot prefix (0x59077b), alphabet table 0xcaa280.
@@ -24,7 +24,7 @@ Scope: independent interoperability and behavioral research. Native binaries, fa
 
 ## Newly established Windows VST3 runtime evidence
 
-All three official installers succeeded. Isolated prefix suite-audit-wineprefix, bridge HOME suite-audit-bridge-home. All three native VST3s actually load and expose buses, parameters, and state. No audible DSP output was established by these SDL dummy-host probes. Carla returned ENGINE_CLOSE False; clean shutdown is not certified.
+All three official installers succeeded. Isolated prefix suite-audit-wineprefix, bridge HOME suite-audit-bridge-home. All three native VST3s actually load and expose buses, parameters, and state. No audible DSP output was established by these SDL dummy-host probes; Gatelab was subsequently measured in a private JACK graph. Carla returned ENGINE_CLOSE False; clean shutdown is not certified.
 
 | Product | Audio in/out | MIDI in/out | Host parameters | State |
 |---|---|---|---:|---|
@@ -43,10 +43,14 @@ All three official installers succeeded. Isolated prefix suite-audit-wineprefix,
 - Riffer: remaining native generator and timing/transport differential coverage; prior MIDI export anchor remains green.
 - Chordjam: broader runtime timing and performance controls; ID 52 hang is unresolved.
 - Soundbox: actual group field offsets and controlled parameter-to-audio differential.
-- Gatelab: native envelope/gate DSP and state field semantics beyond verified axes.
+- Gatelab: exact envelope/gate mapping, isolated dry/wet differential and state field semantics beyond verified axes.
 - Playbeat: pattern/sample state semantics, eight-byte restore discrepancy, actual audio.
 - Freezr: field-wise sequencer state and actual audio freezing.
 - Loopmix: native VstW state semantics and actual loop processing.
 - Panflow, Filterstep: no authorized local installer found in existing lab. Official acquisition asks for an email; do not bypass or register without approval.
 
 Full suite research is not equivalent to regression success. Reproduce using python3 tools/verify_suite.py --lab-root ../audiomodern-re --strict. Strict mode rejects skipped external evidence tests.
+
+## Native Gatelab DSP follow-up
+
+Private PipeWire dummy server, JACK multi-client Carla/yabridge, 48 kHz stereo. Generated 440 Hz, amplitude 0.15; captured 288000 frames in each of two runs at requested parameter-0 values 0 and 1. RMS 0.079502 and 0.079469; peak 0.15 in both. The 125 ms RMS windows show nonconstant modulation and repeat across three two-second cycles (four beats at 120 BPM). A clean JACK host close was observed in the preliminary startup test; capture runs terminated their own process groups. Parameter readback was not captured in these runs, and phase differed, so this is not a verified dry/wet transfer curve. Raw captures remain in external suite-audio-runtime; tools and regression are in products/gatelab.

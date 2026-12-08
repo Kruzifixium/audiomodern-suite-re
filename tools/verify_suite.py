@@ -36,6 +36,7 @@ def main() -> int:
             'CHORDJAM_HOST_V2_DIR': lab / 'products/chordjam/runtime/host-v2-20261208',
             'CHORDJAM_MATRIX_TSV': lab / 'products/chordjam/vst2_harness/matrix.tsv',
             'SUITE_VST3_EVIDENCE_DIR': lab / 'suite-audit-bridge-home',
+            'GATELAB_AUDIO_EVIDENCE_DIR': lab / 'suite-audio-runtime',
             'GATELAB_EVIDENCE_DIR': lab / 'products/gatelab/runtime-audit-bridge-home',
             'RIFFER_EVIDENCE_DIR': lab / 'riffer-4.1.0/evidence',
             'SOUNDBOX_AUDIO_EVIDENCE_DIR': soundbox / 'evidence/spectra-nonzero-audio-2026-12-05',
