@@ -192,3 +192,7 @@ A closed item needs:
 - Treat decompilation output as evidence, not automatically as ground truth.
 - Record uncertainty explicitly.
 - Latest verified evidence wins over stale notes.
+
+## Verified continuation — 2026-12-08
+
+See [native suite continuation receipt](SUITE_RE_CONTINUATION_2026-12-08.md). Gatelab, Playbeat, Freezr and Loopmix are now host-loaded, state receipts are regression-tested, Chordjam host timing ABI is corrected, and Soundbox Group-S uses the verified shared 75-byte codec. Product-level DSP and remaining field semantics are not yet closed.

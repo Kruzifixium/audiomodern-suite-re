@@ -1,3 +1,5 @@
+> Historical research snapshot. Soundbox 77-byte Group-S claims below are superseded by the [2026-12-08 continuation](../SUITE_RE_CONTINUATION_2026-12-08.md): the verified payload length is 75 bytes.
+
 # AudioModern Full Suite — Clean-Room RE
 
 ## Goal

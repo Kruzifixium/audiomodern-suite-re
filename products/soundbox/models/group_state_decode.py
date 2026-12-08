@@ -1,12 +1,9 @@
-"""Decode/encode Soundbox Group <S> mapping state.
+"""Soundbox Group-S is a length-prefixed JUCE MemoryBlock.
 
-The alphabet and 6-bit packing are statically anchored to the Soundbox 1.3.8
-native binary:
-- Soundbox+0xcaa280: .ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+
-- encoder routine: Soundbox+0x5906a0 (inner 6-bit loop around +0x130)
-
-The 103-character Group <S> text decodes to 77 bytes; the final two bits are
-padding because 103 * 6 = 618 bits while 77 * 8 = 616 bits.
+Soundbox 1.3.8 encoder 0x5906a0 and the actual Spectra pack prove low-bit-first
+six-bit symbols using the JUCE alphabet at 0xcaa280. All 58 observed Group-S
+strings have 103 characters: the literal 75. prefix and 100 data symbols.
+They contain 75 native payload bytes, not 77.
 """
 
 from __future__ import annotations
@@ -14,9 +11,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import sys
 
-CUSTOM_B64_ALPHABET = ".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+"
-_DECODE = {char: value for value, char in enumerate(CUSTOM_B64_ALPHABET)}
+ROOT = str(Path(__file__).resolve().parents[3])
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+from common.juce_memoryblock import ALPHABET as CUSTOM_B64_ALPHABET
+from common.juce_memoryblock import decode_memory_block, encode_memory_block
 
 
 @dataclass(frozen=True)
@@ -28,51 +29,17 @@ class GroupState:
 
 
 def decode_group_state(text: str) -> bytes:
-    """Decode Soundbox custom-base64 text into the original byte stream."""
-    if len(text) != 103:
-        raise ValueError(f"expected 103 characters, got {len(text)}")
-    try:
-        values = [_DECODE[char] for char in text]
-    except KeyError as exc:
-        raise ValueError(f"invalid Soundbox state character: {exc.args[0]!r}") from exc
-
-    accumulator = 0
-    bit_count = 0
-    output = bytearray()
-    for value in values:
-        accumulator = (accumulator << 6) | value
-        bit_count += 6
-        while bit_count >= 8:
-            bit_count -= 8
-            output.append((accumulator >> bit_count) & 0xFF)
-
-    if bit_count and (accumulator & ((1 << bit_count) - 1)):
-        raise ValueError("non-zero trailing padding bits in Soundbox state")
-    if len(output) != 77:
-        raise ValueError(f"expected 77 decoded bytes, got {len(output)}")
-    return bytes(output)
+    """Decode the observed 75-byte Group-S mapping state."""
+    if len(text) != 103 or not text.startswith("75."):
+        raise ValueError("expected 75. prefix and 100 encoded characters")
+    return decode_memory_block(text)
 
 
 def encode_group_state(data: bytes) -> str:
-    """Encode a Soundbox Group state using the native 6-bit alphabet."""
-    if len(data) != 77:
-        raise ValueError(f"expected 77 bytes, got {len(data)}")
-
-    accumulator = 0
-    bit_count = 0
-    output: list[str] = []
-    for byte in data:
-        accumulator = (accumulator << 8) | byte
-        bit_count += 8
-        while bit_count >= 6:
-            bit_count -= 6
-            output.append(CUSTOM_B64_ALPHABET[(accumulator >> bit_count) & 0x3F])
-    if bit_count:
-        output.append(CUSTOM_B64_ALPHABET[(accumulator << (6 - bit_count)) & 0x3F])
-    encoded = "".join(output)
-    if len(encoded) != 103:
-        raise ValueError(f"expected 103 encoded characters, got {len(encoded)}")
-    return encoded
+    """Encode the observed 75-byte Group-S mapping state."""
+    if len(data) != 75:
+        raise ValueError(f"expected 75 bytes, got {len(data)}")
+    return encode_memory_block(data)
 
 
 def load_group_states(source: str | Path) -> list[GroupState]:

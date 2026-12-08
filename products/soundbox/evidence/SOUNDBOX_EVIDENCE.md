@@ -9,9 +9,9 @@
 
 ## Group-S codec / corpus
 
-- Spectra corpus: 58 groups, each 103 encoded characters → 77 bytes.
+- Spectra corpus: 58 groups, each literal 75. prefix + 100 encoded characters → 75 bytes (corrected 2026-12-08).
 - Alphabet: `.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+`.
-- Corpus SHA-256: `ecf4f15ab63a23e2b08d41464690df8fdcb1e8bae5236ecd93ff8289aadfa84a`.
+- Historical corpus JSON SHA-256 (contains superseded decode): `ecf4f15ab63a23e2b08d41464690df8fdcb1e8bae5236ecd93ff8289aadfa84a`.
 - Source: `/home/kruzi/Work/Research/audiomodern-re/products/soundbox/evidence/group_state_corpus_20261205.json`.
 - Regression command: `SOUNDBOX_PACK_AMX=/home/kruzi/Work/Research/audiomodern-re/products/soundbox/free-packs/range-probe/spectra/inspect/pack.amx python3 -m unittest discover -s products/soundbox/tests -v`.
 - Result in this run: 3 tests passed, including all 58 corpus roundtrips and the sparse-offset vector.
@@ -27,3 +27,5 @@
 - Static note: `/home/kruzi/Work/Research/audiomodern-re/products/soundbox/evidence/group_state_serializer_boundary_20261206.txt`.
 - Observation: `0x8bee20` creates an `Engines` XML node, calls `0x8c0fa0` for records, and `0x8c0fa0` calls the verified custom encoder at `0x5906a0`.
 - Limit: no direct GroupManager → Group `<S>` caller/consumer relationship has been established; no semantic field names are inferred from this serializer path.
+
+The historical MSB-first 77-byte interpretation and its offset vector are superseded by the corrected shared codec and native encoder evidence in [the continuation receipt](../../../docs/SUITE_RE_CONTINUATION_2026-12-08.md).

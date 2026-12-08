@@ -17,39 +17,31 @@ from group_state_decode import (  # noqa: E402
 
 SPECTRA_PACK_AMX = os.environ.get("SOUNDBOX_PACK_AMX")
 SOUNDBOX_GROUP_FIXTURE = os.environ.get("SOUNDBOX_GROUP_FIXTURE")
-SPECTRA_VARIABLE_OFFSETS = (
-    2,
-    6,
-    7,
-    9,
-    *range(11, 28),
-    *range(36, 42),
-    44,
-)
+SPECTRA_VARIABLE_OFFSETS = (0, 4, *range(8,26), *range(34,39), 42)
 
 
 class GroupStateCodecTests(unittest.TestCase):
     def test_roundtrip_extreme_first_and_last_bytes(self) -> None:
         for first in (0x00, 0xFF):
             for last in (0x00, 0xFF):
-                raw = bytes([first]) + bytes(75) + bytes([last])
+                raw = bytes([first]) + bytes(73) + bytes([last])
                 encoded = encode_group_state(raw)
                 self.assertEqual(len(encoded), 103)
+                self.assertTrue(encoded.startswith("75."))
                 self.assertEqual(decode_group_state(encoded), raw)
 
-    def test_rejects_bad_lengths_alphabet_and_padding(self) -> None:
-        for malformed in ("", "A" * 102, "A" * 104, "!" + "A" * 102):
-            with self.subTest(malformed=malformed[:8]):
-                with self.assertRaises(ValueError):
-                    decode_group_state(malformed)
+    def test_native_prefix_and_low_bit_first_encoding(self):
+        raw = b"\x01" + bytes(74)
+        self.assertEqual(encode_group_state(raw), "75.A" + "."*99)
+        self.assertEqual(decode_group_state("75.A" + "."*99), raw)
+        raw = b"\xff" + bytes(74)
+        self.assertEqual(encode_group_state(raw), "75.+C" + "."*98)
 
-        zero_state_tail = CUSTOM_B64_ALPHABET.index(encode_group_state(bytes(77))[-1])
-        self.assertEqual(zero_state_tail & 0x03, 0)
-        for bad_low_bits in (1, 2, 3):
-            malformed_tail = CUSTOM_B64_ALPHABET[zero_state_tail | bad_low_bits]
-            with self.subTest(bad_low_bits=bad_low_bits):
-                with self.assertRaisesRegex(ValueError, "padding bits"):
-                    decode_group_state("A" * 102 + malformed_tail)
+    def test_rejects_bad_lengths_alphabet_and_prefix(self):
+        for malformed in ("", "75." + "."*99, "75."+"."*101,
+                          "75."+"!"+"."*99, "77."+"."*100, "."*103):
+            with self.subTest(malformed=malformed[:8]), self.assertRaises(ValueError):
+                decode_group_state(malformed)
 
     @unittest.skipUnless(SOUNDBOX_GROUP_FIXTURE, "set SOUNDBOX_GROUP_FIXTURE to an external .sbgrp fixture")
     def test_standalone_group_file_roundtrips(self) -> None:
@@ -58,7 +50,7 @@ class GroupStateCodecTests(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(states[0].group_name, "SOL_Aqua")
         self.assertIsNone(states[0].sample_index)
-        self.assertEqual(len(states[0].decoded), 77)
+        self.assertEqual(len(states[0].decoded), 75)
         self.assertEqual(encode_group_state(states[0].decoded), states[0].text)
 
     @unittest.skipUnless(SPECTRA_PACK_AMX, "set SOUNDBOX_PACK_AMX to the external Spectra pack.amx")
@@ -67,7 +59,7 @@ class GroupStateCodecTests(unittest.TestCase):
         self.assertEqual(len(states), 58)
         self.assertEqual(len({state.group_name for state in states}), 58)
         self.assertEqual({len(state.text) for state in states}, {103})
-        self.assertEqual({len(state.decoded) for state in states}, {77})
+        self.assertEqual({len(state.decoded) for state in states}, {75})
         for state in states:
             with self.subTest(group=state.group_name):
                 self.assertEqual(encode_group_state(state.decoded), state.text)

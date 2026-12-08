@@ -1,6 +1,7 @@
 """Replay external native captures; do not distribute raw plugin state."""
 import csv
 import hashlib
+import json
 import os
 import re
 import sys
@@ -12,6 +13,7 @@ from chordjam_state_model import verified_chord_voicing
 
 AUDIT = os.environ.get("CHORDJAM_AUDIT_DIR")
 MATRIX = os.environ.get("CHORDJAM_MATRIX_TSV")
+HOST_V2 = os.environ.get("CHORDJAM_HOST_V2_DIR")
 
 
 class NativeReceiptTests(unittest.TestCase):
@@ -31,6 +33,32 @@ class NativeReceiptTests(unittest.TestCase):
                 events = [tuple(bytes.fromhex(m)) for m in re.findall(
                     r"MIDI_OUT delta=0 bytes=([0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2})", data)]
                 notes = verified_chord_voicing(chord)
+                expected = [(0xB0 + ch, 123, 0) for ch in range(16)]
+                expected += [(0x90, note, 100) for note in notes]
+                expected += [(0x80, note, 0) for note in notes]
+                self.assertEqual(events, expected)
+                self.assertIn(f"RESULT events={len(expected)}", data)
+
+    @unittest.skipUnless(HOST_V2, "external corrected-host matrix not configured")
+    def test_corrected_host_complete_voicing_domain(self):
+        base = Path(HOST_V2)
+        raw_matrix = (base / "matrix.json").read_bytes()
+        self.assertEqual(hashlib.sha256(raw_matrix).hexdigest(),
+                         "b8586fdfaf6120478cd292daac0a212551b0235446953bc8ce946ce323b55aad")
+        rows = json.loads(raw_matrix)
+        self.assertEqual([row["chord"] for row in rows], list(range(52)))
+        for row in rows:
+            chord = row["chord"]
+            with self.subTest(chord=chord):
+                self.assertEqual(row["exit"], 0)
+                self.assertTrue(row["match"])
+                raw = (base / f"chord_{chord}.log").read_bytes()
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), row["sha256"])
+                data = raw.decode()
+                events = [tuple(bytes.fromhex(m)) for m in re.findall(
+                    r"MIDI_OUT delta=0 bytes=([0-9A-F]{2} [0-9A-F]{2} [0-9A-F]{2})", data)]
+                notes = verified_chord_voicing(chord)
+                self.assertEqual(row["notes"], list(notes))
                 expected = [(0xB0 + ch, 123, 0) for ch in range(16)]
                 expected += [(0x90, note, 100) for note in notes]
                 expected += [(0x80, note, 0) for note in notes]

@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PRODUCTS = ('riffer', 'chordjam', 'soundbox')
+PRODUCTS = ('riffer', 'chordjam', 'soundbox', 'gatelab', 'suite')
 CHILD = '''import sys, unittest
 suite = unittest.defaultTestLoader.discover(sys.argv[1])
 result = unittest.TextTestRunner(verbosity=2).run(suite)
@@ -33,8 +33,12 @@ def main() -> int:
         spectra = soundbox / 'free-packs/range-probe/spectra'
         paths = {
             'CHORDJAM_AUDIT_DIR': lab / 'products/chordjam/runtime/audit-20261208',
+            'CHORDJAM_HOST_V2_DIR': lab / 'products/chordjam/runtime/host-v2-20261208',
             'CHORDJAM_MATRIX_TSV': lab / 'products/chordjam/vst2_harness/matrix.tsv',
+            'SUITE_VST3_EVIDENCE_DIR': lab / 'suite-audit-bridge-home',
+            'GATELAB_EVIDENCE_DIR': lab / 'products/gatelab/runtime-audit-bridge-home',
             'RIFFER_EVIDENCE_DIR': lab / 'riffer-4.1.0/evidence',
+            'SOUNDBOX_AUDIO_EVIDENCE_DIR': soundbox / 'evidence/spectra-nonzero-audio-2026-12-05',
             'SOUNDBOX_PACK_AMX': spectra / 'inspect/pack.amx',
             'SOUNDBOX_GROUP_FIXTURE': soundbox / 'evidence/spectra-import-2026-12-05/SOL_Aqua.sbgrp',
             'SOUNDBOX_SPECTRA_PACK': spectra / 'Spectra.sbpack',
@@ -50,7 +54,7 @@ def main() -> int:
     failed = []
     for product in PRODUCTS:
         print(f'\n=== {product} ===', flush=True)
-        status = subprocess.run([sys.executable, '-c', CHILD, str(ROOT / 'products' / product / 'tests'), 'strict' if args.strict else 'normal'], cwd=ROOT, env=env, check=False)
+        status = subprocess.run([sys.executable, '-c', CHILD, str(ROOT / 'tests' if product == 'suite' else ROOT / 'products' / product / 'tests'), 'strict' if args.strict else 'normal'], cwd=ROOT, env=env, check=False)
         if status.returncode:
             failed.append(product)
     print('\nSUITE: ' + ('FAILED: ' + ', '.join(failed) if failed else 'PASS'), flush=True)
