@@ -21,3 +21,7 @@ Evidence identifiers and external artifact digests are recorded in [the Soundbox
 5. Extend regression fixtures as semantic fields close, then verify the complete group → preset → engine state → audio chain against controlled state changes.
 
 The codec layer is closed; Group `<S>` semantics and the end-to-end semantic mapping are not.
+
+## Audit — 2026-12-08
+
+Canonical pack inspector now validates the observed preset/group/sample graph with bounded sample-header reads. Real Spectra pack: 30 presets, 58 groups, 55 sounds and 55 sample containers, PCM WAV. Missing/malformed presets and dangling references are covered by regression. This is structural validation, not a new native audio or Group-S semantic result. See [suite audit](../../docs/AUDIT_2026-12-08.md).

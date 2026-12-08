@@ -34,6 +34,8 @@ class ChordjamState:
             raise ValueError("root must be in 0..11")
         if not 0 <= self.scale <= 41:
             raise ValueError("verified scale domain is 0..41")
+        if self.chord not in VERIFIED_CHORD_VOICINGS:
+            raise ValueError("verified chord domain is 0..51; other native values remain unclassified")
         if not 0 <= self.chord_inversion <= 8:
             raise ValueError("verified inversion domain is 0..8")
         if len(self.velocities) != 5:

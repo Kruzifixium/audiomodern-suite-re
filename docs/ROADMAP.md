@@ -31,6 +31,10 @@ repository at the clean-room/documentation level.
 - The suite remains the canonical Git source for clean-room models, tests,
   research notes and suite-level architecture.
 
+## 2026-12-08 RE Studio audit
+
+See [audit and prioritized frontier](AUDIT_2026-12-08.md) for live census, verification and evidence-based next steps. No shared implementation is claimed from marker names alone.
+
 ## Milestones
 
 ### M0 — Suite Census

@@ -54,3 +54,7 @@ Enums 52..55 remain unclassified: controlled probes accepted the state chunk but
 Observed runtime receipts remain external to the suite repository. Do not copy
 factory presets, plugin binaries, Wine prefixes, raw chunk captures or other
 proprietary artifacts into this repository.
+
+## Audit — 2026-12-08
+
+Fresh native VST2 receipts for chord IDs 0, 4 and 51 match the model and full note lifecycle (including 16 CC123 events). The clean-room validator now rejects unverified chord IDs; this does not classify native 52..55. External capture hashes and replay details: [suite audit](../../docs/AUDIT_2026-12-08.md).

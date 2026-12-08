@@ -77,9 +77,10 @@ Descriptor generator lanes +0x34/+0x38/+0x3c/+0x4c are now closed at both
 static data-flow and runtime-differential level. The +0x4c lane is confirmed as
 a logarithmic random-accumulation input feeding descriptor +0x00.
 
-Still open here: broader multi-seed/style native parity, semantic meaning of
-compact record +0x04/+0x05, descriptor +0x0a semantics, and rare generator
-branches.
+Still open here: broader native export parity, compact record +0x05 upstream
+writer/source (export eligibility is closed), descriptor +0x0a semantics,
+root fallback runtime activation and rare generator branches. Compact record
++0x04 export pitch is closed.
 
 ## Evidence policy
 
@@ -91,3 +92,7 @@ Raw runtime logs, generated MIDI files, proprietary binaries, installer archives
 - A GDB probe used the pristine Riffer 4.1.0 binary, isolated HOME/XDG directories, and a temporary in-process config override that was restored after each event-shaper call. No binary patch was made; locked export/import features were not accessed.
 - Selectors 0 through 9 each received 12 event-shaper calls. The clean-room pitch model matched all 120 emitted pitch fields exactly. Raw capture remains external at `/home/kruzi/Work/Research/audiomodern-re/riffer-4.1.0/evidence/pitch_scale_runtime_20261206.jsonl` (SHA-256 `ac62bbbf649f10a036769c00be6ccffaf671775d5f706c2e452414c7da174b9f`).
 - The full formula is now verified across the complete table selector domain. Visible style/profile closure and the remaining generator breadth are still open.
+
+## Audit — 2026-12-08
+
+Six static test modules now default to the pristine executable; identity regression checks its SHA-256. Fresh native Riffer runtime was not executed in this audit. See [suite audit](../../docs/AUDIT_2026-12-08.md).

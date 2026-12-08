@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
 
-BIN = Path("/home/kruzi/.local/opt/audiomodern/riffer4/Riffer 4")
+BIN = Path(os.environ.get("RIFFER_REFERENCE_BIN", Path.home() / ".local/opt/audiomodern/riffer4/Riffer 4.orig-20261205"))
 OBJDUMP = shutil.which("llvm-objdump")
 
 
