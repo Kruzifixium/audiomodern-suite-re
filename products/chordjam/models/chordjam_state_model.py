@@ -123,3 +123,74 @@ def verified_chord_voicing(chord: int) -> tuple[int, ...]:
         return VERIFIED_CHORD_VOICINGS[chord]
     except KeyError as exc:
         raise ValueError("verified chord voicing domain is 0..51") from exc
+
+
+# Observed pitch-class corrections, measured with chromatic input and root C.
+SCALE_CORRECTIONS = (
+    (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+    (0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1, 0),
+    (0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1),
+    (0, -1, 0, 0, -1, 0, -1, 0, -1, -1, 1, 0),
+    (0, -1, 0, 0, -1, 0, -1, 0, -1, 0, 1, 0),
+    (1, 0, -1, 0, -1, 1, 0, -1, 0, -1, 0, -1),
+    (0, -1, 0, -1, -2, 0, -1, 0, -1, -2, 0, -1),
+    (0, -1, -2, 0, -1, 0, -1, 0, -1, -2, 0, -1),
+    (0, -1, 0, -1, 0, -1, -2, 0, -1, 0, -1, -2),
+    (0, -1, -2, 0, -1, 0, 0, 0, -1, -2, 0, -1),
+    (0, -1, 0, 0, -1, 0, -1, 0, -1, 0, 0, -1),
+    (0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1),
+    (0, 0, -1, 0, -1, 0, -1, 0, 0, -1, 0, -1),
+    (0, -1, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0),
+    (0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1),
+    (0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1),
+    (0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0),
+    (0, -1, -2, 0, 0, -1, 0, -1, 0, -1, -2, 0),
+    (0, -1, 0, 0, -1, -2, 0, 0, -1, 0, 0, -1),
+    (0, 0, -1, -2, 0, 0, -1, 0, 0, -1, 0, -1),
+    (0, -1, 0, -1, 0, 0, -1, 0, -1, 0, -1, -2),
+    (0, 0, -1, -2, 0, 0, -1, 0, 0, -1, -2, -1),
+    (0, 0, -1, 0, 0, 0, 0, -1, 0, -1, 0, -1),
+    (0, 0, -1, -2, 0, -1, 0, -1, 0, -1, 0, 0),
+    (0, -1, 0, 0, -1, 0, 0, 0, 0, -1, -2, 0),
+    (0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0),
+    (0, -1, 0, -1, 0, 0, 0, -1, 0, -1, 0, -1),
+    (0, 0, -1, 0, -1, -2, 1, 1, 0, -1, -2, -3),
+    (0, 0, -1, -2, 0, 0, -1, 0, 0, -1, -2, 0),
+    (0, -1, -2, -3, 0, -1, 0, 0, -1, -2, -3, 0),
+    (0, -1, 0, -1, -2, 0, -1, 0, -1, -2, 0, -1),
+    (0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1),
+    (0, -1, 0, 0, -1, -2, -3, 0, 0, -1, -2, -3),
+    (0, -1, 0, 0, -1, -2, 0, 0, 0, -1, -2, 0),
+    (0, 0, -1, -2, 0, 0, -1, 0, 0, -1, -2, 0),
+    (0, 0, -1, -2, -3, 0, -1, 0, 0, -1, -2, -3),
+    (0, -1, 0, -1, -2, 0, -1, 0, 0, -1, -2, -3),
+    (0, 0, -1, -2, 0, 0, 0, -1, 0, -1, -2, 0),
+    (0, -1, 0, -1, 0, -1, 0, -1, -2, 0, 0, -1),
+    (0, 0, -1, -2, 0, 0, -1, -2, 0, 0, -1, -2),
+    (0, 0, -1, 0, 0, -1, 0, -1, 0, -1, 0, -1),
+    (0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1),
+)
+
+
+def compose_voicing(note: int, chord: int=0, scale: int=0, root: int=0,
+                    invert: bool=False, inversion: int=4) -> tuple[int, ...]:
+    """Compose the observed ordered voicing; native matrix covers notes 60..71.
+
+    Out-of-range MIDI outputs are rejected, not silently clipped: native
+    behavior at the MIDI boundary has not yet been established.
+    """
+    if not all(isinstance(v,int) for v in (note,chord,scale,root,inversion)):
+        raise ValueError('integer musical control required')
+    if not 0 <= note <= 127 or not 0 <= root <= 11 or not 0 <= scale < len(SCALE_CORRECTIONS) or not 0 <= inversion <= 8:
+        raise ValueError('musical control outside verified domain')
+    correction = SCALE_CORRECTIONS[scale]
+    raw = [note+n-60 for n in verified_chord_voicing(chord)]
+    pitches = [n+correction[n%12]+root for n in raw]
+    if invert:
+        shift = inversion-4
+        for i in range(abs(shift)):
+            index = i%len(pitches) if shift>0 else len(pitches)-1-i%len(pitches)
+            pitches[index] += 12 if shift>0 else -12
+    if any(not 0 <= n <= 127 for n in pitches):
+        raise ValueError('native boundary handling unverified')
+    return tuple(pitches)

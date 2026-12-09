@@ -23,6 +23,8 @@ This is independent research. Do not commit proprietary binaries, copyrighted co
 
 ## Audit and verification
 
+- [Native engine models — 2026-12-09](docs/NATIVE_ENGINE_MODELS_2026-12-09.md)
+
 - [Native differential closures — 2026-12-08](docs/RESEARCH_CLOSURES_2026-12-08.md)
 - [Suite RE continuation — 2026-12-08](docs/SUITE_RE_CONTINUATION_2026-12-08.md)
 - [RE Studio suite audit — 2026-12-08](docs/AUDIT_2026-12-08.md)
