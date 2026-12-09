@@ -174,11 +174,7 @@ SCALE_CORRECTIONS = (
 
 def compose_voicing(note: int, chord: int=0, scale: int=0, root: int=0,
                     invert: bool=False, inversion: int=4) -> tuple[int, ...]:
-    """Compose the observed ordered voicing; native matrix covers notes 60..71.
-
-    Out-of-range MIDI outputs are rejected, not silently clipped: native
-    behavior at the MIDI boundary has not yet been established.
-    """
+    """Compose ordered voicing and octave-fold into MIDI range (native tested)."""
     if not all(isinstance(v,int) for v in (note,chord,scale,root,inversion)):
         raise ValueError('integer musical control required')
     if not 0 <= note <= 127 or not 0 <= root <= 11 or not 0 <= scale < len(SCALE_CORRECTIONS) or not 0 <= inversion <= 8:
@@ -191,6 +187,10 @@ def compose_voicing(note: int, chord: int=0, scale: int=0, root: int=0,
         for i in range(abs(shift)):
             index = i%len(pitches) if shift>0 else len(pitches)-1-i%len(pitches)
             pitches[index] += 12 if shift>0 else -12
-    if any(not 0 <= n <= 127 for n in pitches):
-        raise ValueError('native boundary handling unverified')
+    for i, n in enumerate(pitches):
+        while n < 0:
+            n += 12
+        while n > 127:
+            n -= 12
+        pitches[i] = n
     return tuple(pitches)

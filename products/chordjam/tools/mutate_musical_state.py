@@ -9,7 +9,9 @@ import xml.etree.ElementTree as ET
 
 ALLOWED=frozenset(('root','scale','chord','absoluteVelocity','velocities',
                    'invertChord','chordInversion','scaleTrigger','chordTrigger',
-                   'chordInversionTrigger','velocityRangeMin','velocityRangeMax'))
+                   'chordInversionTrigger','velocityRangeMin','velocityRangeMax',
+                   'timings','chordMode','arpeggiatorMode','arpeggiatorNoteLength',
+                   'arpeggiatorSwing','syncTimings'))
 
 
 def mutate(raw:bytes,fields:dict)->bytes:
