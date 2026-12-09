@@ -48,6 +48,7 @@ def main() -> int:
             'SUITE_AUDIO_V2_DIR': lab / 'suite-audio-v2',
             'SUITE_VST3_EVIDENCE_DIR': lab / 'suite-audit-bridge-home',
             'GATELAB_AUDIO_EVIDENCE_DIR': lab / 'suite-audio-runtime',
+            'GATELAB_STEP_DIR': lab / 'suite-gatelab-step-20261209',
             'GATELAB_EVIDENCE_DIR': lab / 'products/gatelab/runtime-audit-bridge-home',
             'RIFFER_NATIVE_RUNTIME_DIR': lab / 'riffer-4.1.0/runtime-20261208-pristine',
             'LOOPMIX_NATIVE_DIR': lab / 'suite-audit-bridge-home/Loopmix_Trial-evidence',
